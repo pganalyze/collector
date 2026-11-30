@@ -1,5 +1,7 @@
 OUTFILE := pganalyze-collector
 PROTOBUF_FILES := $(wildcard protobuf/*.proto)
+# protoc regenerates every .pb.go, so we just pick a stand-in
+PROTOBUF_OUTPUT := output/pganalyze_collector/full_snapshot.pb.go
 
 PATH := $(PWD)/protoc/bin:$(PWD)/bin:$(PATH)
 SHELL := env PATH=$(PATH) /bin/sh
@@ -33,7 +35,7 @@ PROTOC_URL := $(PROTOC_BASE_URL)v$(PROTOC_VERSION_NEEDED)/$(PROTOC_FILENAME)
 
 default: build test
 
-build: install_protoc output/pganalyze_collector/snapshot.pb.go build_dist
+build: install_protoc $(PROTOBUF_OUTPUT) build_dist
 
 build_dist:
 	go build -o ${OUTFILE}
@@ -128,7 +130,7 @@ docker_release:
 	  DOCKER_PUSH_TAGS="$(DOCKER_RELEASE_TAG) latest stable" \
 	  DOCKER_OCI_HINT="download them with: gh release download $(DOCKER_RELEASE_TAG) -p '*.oci.tar'"
 
-output/pganalyze_collector/snapshot.pb.go: $(PROTOBUF_FILES)
+$(PROTOBUF_OUTPUT): $(PROTOBUF_FILES)
 ifdef PROTOC_VERSION
 	mkdir -p $(PWD)/bin
 	GOTOOLCHAIN=$(PROTOC_GEN_GO_TOOLCHAIN) GOBIN=$(PWD)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.31.0
