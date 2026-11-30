@@ -1283,7 +1283,6 @@ type SystemInformation struct {
 
 	Type SystemInformation_SystemType `protobuf:"varint,1,opt,name=type,proto3,enum=pganalyze.collector.SystemInformation_SystemType" json:"type,omitempty"`
 	// Types that are assignable to Info:
-	//
 	//	*SystemInformation_SelfHosted
 	//	*SystemInformation_AmazonRds
 	//	*SystemInformation_CrunchyBridge

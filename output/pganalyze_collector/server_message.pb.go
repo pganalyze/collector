@@ -26,7 +26,6 @@ type ServerMessage struct {
 	unknownFields protoimpl.UnknownFields
 
 	// Types that are assignable to Message:
-	//
 	//	*ServerMessage_Config_
 	//	*ServerMessage_Pause_
 	//	*ServerMessage_QueryRun_
