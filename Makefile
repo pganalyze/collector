@@ -35,7 +35,7 @@ PROTOC_URL := $(PROTOC_BASE_URL)v$(PROTOC_VERSION_NEEDED)/$(PROTOC_FILENAME)
 
 default: build test
 
-build: install_protoc $(PROTOBUF_OUTPUT) build_dist
+build: $(PROTOBUF_OUTPUT) build_dist
 
 build_dist:
 	go build -o ${OUTFILE}
@@ -130,14 +130,10 @@ docker_release:
 	  DOCKER_PUSH_TAGS="$(DOCKER_RELEASE_TAG) latest stable" \
 	  DOCKER_OCI_HINT="download them with: gh release download $(DOCKER_RELEASE_TAG) -p '*.oci.tar'"
 
-$(PROTOBUF_OUTPUT): $(PROTOBUF_FILES)
-ifdef PROTOC_VERSION
+$(PROTOBUF_OUTPUT): $(PROTOBUF_FILES) | install_protoc
 	mkdir -p $(PWD)/bin
 	GOTOOLCHAIN=$(PROTOC_GEN_GO_TOOLCHAIN) GOBIN=$(PWD)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go
 	protoc --go_out=. --go_opt=module=github.com/pganalyze/collector -I protobuf $(PROTOBUF_FILES)
-else
-	@echo '👷 Warning: protoc not found, skipping protocol buffer regeneration (to install protoc check Makefile instructions in install_protoc step)'
-endif
 
 install_protoc:
 ifeq (,$(findstring $(PROTOC_VERSION_NEEDED), $(PROTOC_VERSION)))
