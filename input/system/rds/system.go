@@ -76,8 +76,11 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 
 	clusterID := util.StringPtrToString(instance.DBClusterIdentifier)
 	if clusterID != "" {
-		// Combine AWS account ID and cluster ID to support distinct server groups across accounts in an organization
+		// Combine AWS account ID, region, and cluster ID to support distinct server groups across accounts and regions in an organization
 		arnParts := strings.Split(util.StringPtrToString(instance.DBInstanceArn), ":")
+		if len(arnParts) >= 5 && arnParts[3] != "" {
+			clusterID = arnParts[3] + "/" + clusterID
+		}
 		if len(arnParts) >= 5 && arnParts[4] != "" {
 			clusterID = arnParts[4] + "/" + clusterID
 		}
