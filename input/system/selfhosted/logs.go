@@ -36,7 +36,7 @@ type SelfHostedLogStreamItem struct {
 }
 
 const settingValueSQL string = `
-SELECT setting
+SELECT /* pganalyze-collector */ setting
 	FROM pg_settings
  WHERE name = '%s'`
 
@@ -49,7 +49,7 @@ func getPostgresSetting(ctx context.Context, settingName string, server *state.S
 	}
 	defer db.Close()
 
-	err = db.QueryRowContext(ctx, postgres.WithQueryMarker(fmt.Sprintf(settingValueSQL, settingName))).Scan(&value)
+	err = db.QueryRowContext(ctx, fmt.Sprintf(settingValueSQL, settingName)).Scan(&value)
 	if err != nil {
 		return "", fmt.Errorf("Could not read \"%s\" setting: %s", settingName, err)
 	}

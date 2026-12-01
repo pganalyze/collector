@@ -35,7 +35,7 @@ func unpackPostgresRelOptions(options []string) map[string]string {
 }
 
 const resolveToastSQL string = `
-SELECT n.nspname, c.relname
+SELECT /* pganalyze-collector */ n.nspname, c.relname
   FROM pg_catalog.pg_class c
 	JOIN pg_catalog.pg_namespace n ON (n.oid = c.relnamespace)
  WHERE reltoastrelid = (SELECT c2.oid
@@ -46,7 +46,7 @@ SELECT n.nspname, c.relname
 
 func resolveToastTable(ctx context.Context, db *sql.DB, toastName string) (string, string, error) {
 	var schemaName, relationName string
-	err := db.QueryRowContext(ctx, WithQueryMarker(resolveToastSQL), toastName).Scan(&schemaName, &relationName)
+	err := db.QueryRowContext(ctx, resolveToastSQL, toastName).Scan(&schemaName, &relationName)
 	if err != nil {
 		return "", "", err
 	}
@@ -54,7 +54,7 @@ func resolveToastTable(ctx context.Context, db *sql.DB, toastName string) (strin
 }
 
 const settingValueSQL string = `
-SELECT setting
+SELECT /* pganalyze-collector */ setting
 	FROM pg_settings
  WHERE name = '%s'`
 
@@ -68,7 +68,7 @@ var ErrUnknownSetting = errors.New("Setting is not defined")
 func GetPostgresSetting(ctx context.Context, db *sql.DB, settingName string) (string, error) {
 	var value string
 
-	err := db.QueryRow(WithQueryMarker(fmt.Sprintf(settingValueSQL, settingName))).Scan(&value)
+	err := db.QueryRow(fmt.Sprintf(settingValueSQL, settingName)).Scan(&value)
 	if err == sql.ErrNoRows {
 		return "", ErrUnknownSetting
 	} else if err != nil {

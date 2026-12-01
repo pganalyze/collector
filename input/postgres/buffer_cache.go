@@ -10,7 +10,7 @@ import (
 )
 
 const bufferCacheExtensionSQL string = `
-SELECT COALESCE((
+SELECT /* pganalyze-collector */ COALESCE((
 	SELECT nspname
 	FROM pg_catalog.pg_extension
 	INNER JOIN pg_catalog.pg_namespace n ON extnamespace = n.oid
@@ -19,14 +19,14 @@ SELECT COALESCE((
 `
 
 const bufferCacheSizeSQL string = `
-SELECT pg_catalog.pg_size_bytes(unit) * pg_catalog.pg_size_bytes(setting) / 1024 / 1024 / 1024
+SELECT /* pganalyze-collector */ pg_catalog.pg_size_bytes(unit) * pg_catalog.pg_size_bytes(setting) / 1024 / 1024 / 1024
 FROM pg_catalog.pg_settings
 WHERE name = 'shared_buffers'
 `
 
 // https://www.postgresql.org/docs/current/pgbuffercache.html
 const bufferCacheSQL string = `
-SELECT reldatabase, relfilenode, count(*) * current_setting('block_size')::int
+SELECT /* pganalyze-collector */ reldatabase, relfilenode, count(*) * current_setting('block_size')::int
 FROM %s.pg_buffercache
 WHERE reldatabase IS NOT NULL -- filters out unused pages
 GROUP BY 1, 2
@@ -43,13 +43,13 @@ func GetBufferCache(ctx context.Context, server *state.Server, logger *util.Logg
 	defer db.Close()
 
 	schemaName := ""
-	db.QueryRowContext(ctx, WithQueryMarker(bufferCacheExtensionSQL)).Scan(&schemaName)
+	db.QueryRowContext(ctx, bufferCacheExtensionSQL).Scan(&schemaName)
 	if schemaName == "" {
 		return
 	}
 
 	sizeGB := 0
-	db.QueryRowContext(ctx, WithQueryMarker(bufferCacheSizeSQL)).Scan(&sizeGB)
+	db.QueryRowContext(ctx, bufferCacheSizeSQL).Scan(&sizeGB)
 	if sizeGB > server.Config.MaxBufferCacheMonitoringGB {
 		if opts.TestRun {
 			logger.PrintWarning("GetBufferCache: skipping collection. To enable, set max_buffer_cache_monitoring_gb to a value over %d", sizeGB)
@@ -57,7 +57,7 @@ func GetBufferCache(ctx context.Context, server *state.Server, logger *util.Logg
 		return
 	}
 
-	rows, err := db.QueryContext(ctx, WithQueryMarker(fmt.Sprintf(bufferCacheSQL, schemaName)))
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(bufferCacheSQL, schemaName))
 	if err != nil {
 		logger.PrintError("GetBufferCache: %s", err)
 		return

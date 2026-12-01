@@ -11,7 +11,7 @@ import (
 )
 
 const backendCountsSQL string = `
- SELECT datid,
+ SELECT /* pganalyze-collector */ datid,
 				usesysid,
 				COALESCE(state, 'unknown'),
 				COALESCE(backend_type, 'unknown'), COALESCE(wait_event_type, '') = 'Lock' AS waiting_for_lock,
@@ -28,7 +28,7 @@ func GetBackendCounts(ctx context.Context, c *Collection, db *sql.DB) ([]state.P
 		sourceTable = "pg_catalog.pg_stat_activity"
 	}
 
-	rows, err := db.QueryContext(ctx, WithQueryMarker(fmt.Sprintf(backendCountsSQL, sourceTable)))
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(backendCountsSQL, sourceTable))
 	if err != nil {
 		return nil, err
 	}

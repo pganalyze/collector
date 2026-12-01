@@ -9,7 +9,7 @@ import (
 
 // See also https://www.postgresql.org/docs/current/static/catalog-pg-database.html
 const databasesSQL string = `
-SELECT
+SELECT /* pganalyze-collector */
 	d.oid,
 	d.datname,
 	d.datdba,
@@ -32,7 +32,7 @@ FROM pg_catalog.pg_database d
 	ON d.oid = sd.datid`
 
 func GetDatabases(ctx context.Context, db *sql.DB) ([]state.PostgresDatabase, state.PostgresDatabaseStatsMap, error) {
-	rows, err := db.QueryContext(ctx, WithQueryMarker(databasesSQL))
+	rows, err := db.QueryContext(ctx, databasesSQL)
 	if err != nil {
 		return nil, nil, err
 	}

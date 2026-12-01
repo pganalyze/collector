@@ -15,7 +15,7 @@ import (
 // confusing later logic. Thus we ensure that we get at most one row per name
 // here, and sort by sourceline (putting defaults which don't have it set last).
 const settingsSQL string = `
-SELECT DISTINCT ON (name)
+SELECT /* pganalyze-collector */ DISTINCT ON (name)
 	   name,
 	   CASE name
 		 WHEN 'primary_conninfo' THEN regexp_replace(setting, '.', 'X', 'g')
@@ -31,7 +31,7 @@ SELECT DISTINCT ON (name)
  ORDER BY name, CASE source WHEN 'default' THEN 1 ELSE 0 END`
 
 func GetSettings(ctx context.Context, db *sql.DB) ([]state.PostgresSetting, error) {
-	rows, err := db.QueryContext(ctx, WithQueryMarker(settingsSQL))
+	rows, err := db.QueryContext(ctx, settingsSQL)
 	if err != nil {
 		err = fmt.Errorf("Settings/Query: %s", err)
 		return nil, err

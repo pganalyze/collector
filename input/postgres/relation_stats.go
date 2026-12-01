@@ -12,7 +12,7 @@ const relationStatsSQLInsertsSinceVacuumFieldPg13 string = "pg_stat_get_ins_sinc
 const relationStatsSQLInsertsSinceVacuumFieldDefault string = "0"
 
 const relationStatsSQL = `
-WITH locked_relids AS (
+WITH /* pganalyze-collector */ locked_relids AS (
 	SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation'
 ),
 locked_relids_with_parents AS (
@@ -151,7 +151,7 @@ SELECT relid,
 `
 
 const indexStatsSQL = `
-WITH locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation')
+WITH /* pganalyze-collector */ locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation')
 SELECT s.indexrelid,
 			 COALESCE(pg_catalog.pg_relation_size(s.indexrelid), 0) AS size_bytes,
 			 COALESCE(s.idx_scan, 0),
@@ -194,7 +194,7 @@ func GetRelationStats(ctx context.Context, c *Collection, db *sql.DB, currentDat
 		systemCatalogFilter = relationSQLdefaultSystemCatalogFilter
 	}
 
-	rows, err := db.QueryContext(ctx, WithQueryMarker(fmt.Sprintf(relationStatsSQL, systemCatalogFilter, insertsSinceVacuumField)), c.Config.IgnoreSchemaRegexp)
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(relationStatsSQL, systemCatalogFilter, insertsSinceVacuumField), c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		err = fmt.Errorf("RelationStats/Query: %s", err)
 		return
@@ -250,7 +250,7 @@ func GetRelationStats(ctx context.Context, c *Collection, db *sql.DB, currentDat
 }
 
 func GetIndexStats(ctx context.Context, c *Collection, db *sql.DB, currentDatabaseOid state.Oid, ts state.TransientState) (indexStats state.PostgresIndexStatsMap, err error) {
-	rows, err := db.QueryContext(ctx, WithQueryMarker(indexStatsSQL), c.Config.IgnoreSchemaRegexp)
+	rows, err := db.QueryContext(ctx, indexStatsSQL, c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		err = fmt.Errorf("IndexStats/Query: %s", err)
 		return

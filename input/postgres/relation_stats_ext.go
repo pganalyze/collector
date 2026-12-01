@@ -16,7 +16,7 @@ const extendedStatisticsSQLInheritedField = "null"
 const extendedStatisticsSQLpg15InheritedField = "sd.inherited"
 
 const extendedStatisticsSQL = `
-SELECT c.oid,
+SELECT /* pganalyze-collector */ c.oid,
 	   n.nspname,
 	   s.stxname,
 	   (SELECT array_agg(k) FROM unnest(s.stxkeys) k) stxkeys,
@@ -70,7 +70,7 @@ func GetRelationStatsExtended(ctx context.Context, c *Collection, db *sql.DB, db
 		}
 	}
 
-	rows, err := db.QueryContext(ctx, WithQueryMarker(fmt.Sprintf(extendedStatisticsSQL, exprsField, inheritedField, sourceTable)), c.Config.IgnoreSchemaRegexp)
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(extendedStatisticsSQL, exprsField, inheritedField, sourceTable), c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		return nil, err
 	}
