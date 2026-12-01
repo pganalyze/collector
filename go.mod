@@ -138,3 +138,5 @@ go 1.27
 godebug multipathtcp=0
 
 replace github.com/papertrail/go-tail => github.com/pganalyze/go-tail v0.0.0-20260713192021-82ac8bcb98c1
+
+tool google.golang.org/protobuf/cmd/protoc-gen-go

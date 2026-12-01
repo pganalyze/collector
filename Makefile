@@ -1,5 +1,7 @@
 OUTFILE := pganalyze-collector
 PROTOBUF_FILES := $(wildcard protobuf/*.proto)
+# protoc regenerates every .pb.go, so we just pick a stand-in
+PROTOBUF_OUTPUT := output/pganalyze_collector/full_snapshot.pb.go
 
 PATH := $(PWD)/protoc/bin:$(PWD)/bin:$(PATH)
 SHELL := env PATH=$(PATH) /bin/sh
@@ -7,6 +9,12 @@ SHELL := env PATH=$(PATH) /bin/sh
 PROTOC_VERSION_NEEDED := 28.2
 PROTOC_VERSION := $(shell command -v protoc > /dev/null 2>&1 && protoc --version || echo 'none')
 PROTOC_BASE_URL := https://github.com/protocolbuffers/protobuf/releases/download/
+# Generated .pb.go formatting depends on the Go version protoc-gen-go
+# is built with (Go 1.27.0 changed how go/printer handles comments
+# before identifiers). Default to a fixed version rather than the
+# local one, but +auto still switches to a newer one when go.mod
+# requires it.
+PROTOC_GEN_GO_TOOLCHAIN := go1.27.0+auto
 
 ARCH := $(shell uname -m)
 ifneq (,$(filter $(ARCH),arm64 aarch64))
@@ -27,7 +35,7 @@ PROTOC_URL := $(PROTOC_BASE_URL)v$(PROTOC_VERSION_NEEDED)/$(PROTOC_FILENAME)
 
 default: build test
 
-build: install_protoc output/pganalyze_collector/snapshot.pb.go build_dist
+build: $(PROTOBUF_OUTPUT) build_dist
 
 build_dist:
 	go build -o ${OUTFILE}
@@ -122,14 +130,10 @@ docker_release:
 	  DOCKER_PUSH_TAGS="$(DOCKER_RELEASE_TAG) latest stable" \
 	  DOCKER_OCI_HINT="download them with: gh release download $(DOCKER_RELEASE_TAG) -p '*.oci.tar'"
 
-output/pganalyze_collector/snapshot.pb.go: $(PROTOBUF_FILES)
-ifdef PROTOC_VERSION
+$(PROTOBUF_OUTPUT): $(PROTOBUF_FILES) | install_protoc
 	mkdir -p $(PWD)/bin
-	GOBIN=$(PWD)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.31.0
+	GOTOOLCHAIN=$(PROTOC_GEN_GO_TOOLCHAIN) GOBIN=$(PWD)/bin go install google.golang.org/protobuf/cmd/protoc-gen-go
 	protoc --go_out=. --go_opt=module=github.com/pganalyze/collector -I protobuf $(PROTOBUF_FILES)
-else
-	@echo '👷 Warning: protoc not found, skipping protocol buffer regeneration (to install protoc check Makefile instructions in install_protoc step)'
-endif
 
 install_protoc:
 ifeq (,$(findstring $(PROTOC_VERSION_NEEDED), $(PROTOC_VERSION)))
