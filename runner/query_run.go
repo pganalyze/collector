@@ -185,7 +185,7 @@ func runQueryOnDatabase(ctx context.Context, server *state.Server, collectionOpt
 	}
 
 	pid := 0
-	err = db.QueryRow(postgres.WithQueryMarker("SELECT pg_backend_pid()")).Scan(&pid)
+	err = db.QueryRow("SELECT /* pganalyze-collector */ pg_backend_pid()").Scan(&pid)
 	if err != nil {
 		return "", err
 	}
@@ -194,7 +194,7 @@ func runQueryOnDatabase(ctx context.Context, server *state.Server, collectionOpt
 	server.QueryRunsMutex.Unlock()
 
 	for name, value := range query.PostgresSettings {
-		_, err = db.ExecContext(ctx, postgres.WithQueryMarker(fmt.Sprintf("SET %s = %s", pq.QuoteIdentifier(name), pq.QuoteLiteral(value))))
+		_, err = db.ExecContext(ctx, fmt.Sprintf("SET /* pganalyze-collector */ %s = %s", pq.QuoteIdentifier(name), pq.QuoteLiteral(value)))
 		if err != nil {
 			return "", err
 		}

@@ -10,7 +10,7 @@ import (
 )
 
 const typesSQL string = `
-SELECT t.oid,
+SELECT /* pganalyze-collector */ t.oid,
        t.typarray AS arrayoid,
        n.nspname AS schema,
        t.typname AS name,
@@ -45,7 +45,7 @@ func GetTypes(ctx context.Context, c *Collection, db *sql.DB, currentDatabaseOid
 		systemCatalogFilter = relationSQLdefaultSystemCatalogFilter
 	}
 
-	rows, err := db.QueryContext(ctx, WithQueryMarker(fmt.Sprintf(typesSQL, systemCatalogFilter)))
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(typesSQL, systemCatalogFilter))
 	if err != nil {
 		return nil, err
 	}

@@ -5273,14 +5273,14 @@ index scan needed: 1 pages from table (100.00% of total) had 60 dead item identi
 			Content:  "PL/pgSQL function inline_code_block line 2 at RAISE",
 			LogLevel: pganalyze_collector.LogLineInformation_CONTEXT,
 		}, {
-			Content:  "DO $$BEGIN\nRAISE LOG 'pganalyze-collector-identify: server1';\nEND$$\n/* pganalyze-collector */",
+			Content:  "DO /* pganalyze-collector */ $$BEGIN\nRAISE LOG 'pganalyze-collector-identify: server1';\nEND$$;",
 			LogLevel: pganalyze_collector.LogLineInformation_STATEMENT,
 		}},
 		[]state.LogLine{{
 			LogLevel:           pganalyze_collector.LogLineInformation_LOG,
 			Classification:     pganalyze_collector.LogLineInformation_PGA_COLLECTOR_IDENTIFY,
 			UUID:               uuid.UUID{1},
-			Query:              "DO $$BEGIN\nRAISE LOG 'pganalyze-collector-identify: server1';\nEND$$\n/* pganalyze-collector */",
+			Query:              "DO /* pganalyze-collector */ $$BEGIN\nRAISE LOG 'pganalyze-collector-identify: server1';\nEND$$;",
 			Details:            map[string]interface{}{"config_section": "server1"},
 			ReviewedForSecrets: true,
 			SecretMarkers: []state.LogSecretMarker{{
@@ -5297,7 +5297,7 @@ index scan needed: 1 pages from table (100.00% of total) had 60 dead item identi
 			ParentUUID:         uuid.UUID{1},
 			ReviewedForSecrets: true,
 			SecretMarkers: []state.LogSecretMarker{{
-				ByteEnd: 93,
+				ByteEnd: 94,
 				Kind:    state.StatementTextLogSecret,
 			}},
 		}},

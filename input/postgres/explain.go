@@ -104,7 +104,7 @@ func runExplainForSample(ctx context.Context, db *sql.DB, inputs []state.Postgre
 			sample.ExplainFormat = pganalyze_collector.QuerySample_JSON_EXPLAIN_FORMAT
 
 			if useHelper {
-				err = db.QueryRowContext(ctx, WithQueryMarker("SELECT pganalyze.explain($1, $2)"), sample.Query, pq.Array(sample.Parameters)).Scan(&explainOutput)
+				err = db.QueryRowContext(ctx, "SELECT /* pganalyze-collector */ pganalyze.explain($1, $2)", sample.Query, pq.Array(sample.Parameters)).Scan(&explainOutput)
 				if err != nil {
 					if ctx.Err() != nil {
 						return nil, err
@@ -112,13 +112,8 @@ func runExplainForSample(ctx context.Context, db *sql.DB, inputs []state.Postgre
 					sample.ExplainError = fmt.Sprintf("%s", err)
 				}
 			} else {
-				query := sample.Query
-				statements, err := pg_query.SplitWithParser(sample.Query, true)
-				if err == nil && len(statements) == 1 {
-					query = statements[0]
-				}
 				if len(sample.Parameters) > 0 {
-					_, err = db.ExecContext(ctx, WithQueryMarker("PREPARE pganalyze_explain AS "+query))
+					_, err = db.ExecContext(ctx, "PREPARE /* pganalyze-collector */ pganalyze_explain AS "+sample.Query)
 					if err != nil {
 						if ctx.Err() != nil {
 							return nil, err
@@ -126,7 +121,7 @@ func runExplainForSample(ctx context.Context, db *sql.DB, inputs []state.Postgre
 						sample.ExplainError = fmt.Sprintf("%s", err)
 					} else {
 						paramStr := getQuotedParamsStr(sample.Parameters)
-						err = db.QueryRowContext(ctx, WithQueryMarker("EXPLAIN (VERBOSE, FORMAT JSON) EXECUTE pganalyze_explain("+paramStr+")")).Scan(&explainOutput)
+						err = db.QueryRowContext(ctx, "EXPLAIN /* pganalyze-collector */ (VERBOSE, FORMAT JSON) EXECUTE pganalyze_explain("+paramStr+")").Scan(&explainOutput)
 						if err != nil {
 							if ctx.Err() != nil {
 								return nil, err
@@ -134,13 +129,13 @@ func runExplainForSample(ctx context.Context, db *sql.DB, inputs []state.Postgre
 							sample.ExplainError = fmt.Sprintf("%s", err)
 						}
 
-						_, err = db.ExecContext(ctx, WithQueryMarker("DEALLOCATE pganalyze_explain"))
+						_, err = db.ExecContext(ctx, "DEALLOCATE /* pganalyze-collector */ pganalyze_explain")
 						if err != nil {
 							return nil, err
 						}
 					}
 				} else {
-					err = db.QueryRowContext(ctx, WithQueryMarker("EXPLAIN (VERBOSE, FORMAT JSON) "+query)).Scan(&explainOutput)
+					err = db.QueryRowContext(ctx, "EXPLAIN /* pganalyze-collector */ (VERBOSE, FORMAT JSON) "+sample.Query).Scan(&explainOutput)
 					if err != nil {
 						if ctx.Err() != nil {
 							return nil, err

@@ -15,7 +15,7 @@ var collectorStatementTests = []collectorStatementTestpair{
 		true,
 	},
 	{
-		WithQueryMarker("SELECT pg_catalog.version()"),
+		"SELECT /* pganalyze-collector */ pg_catalog.version()",
 		true,
 	},
 	{

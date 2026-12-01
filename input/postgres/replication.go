@@ -10,7 +10,7 @@ import (
 )
 
 const replicationSQLPostgres string = `
-SELECT in_recovery,
+SELECT /* pganalyze-collector */ in_recovery,
 			 CASE WHEN in_recovery THEN NULL ELSE pg_catalog.pg_current_wal_lsn() END AS current_xlog_location,
 			 COALESCE(receive_location, '0/0') >= replay_location AS is_streaming,
 			 receive_location,
@@ -25,7 +25,7 @@ SELECT in_recovery,
 
 // See https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora_replica_status.html
 const replicationSQLAurora string = `
-SELECT session_id <> 'MASTER_SESSION_ID' AS in_recovery,
+SELECT /* pganalyze-collector */ session_id <> 'MASTER_SESSION_ID' AS in_recovery,
 			 CASE WHEN session_id <> 'MASTER_SESSION_ID' THEN NULL ELSE durable_lsn END AS current_xlog_location,
 			 CASE WHEN session_id <> 'MASTER_SESSION_ID' THEN true ELSE NULL END AS is_streaming,
 			 highest_lsn_rcvd AS receive_location,
@@ -36,7 +36,7 @@ SELECT session_id <> 'MASTER_SESSION_ID' AS in_recovery,
 	FROM pg_catalog.aurora_replica_status() WHERE server_id = pg_catalog.aurora_db_instance_identifier()`
 
 const replicationStandbySQL string = `
-SELECT client_addr,
+SELECT /* pganalyze-collector */ client_addr,
 			 usesysid,
 			 pid,
 			 application_name,
@@ -72,7 +72,7 @@ func GetReplication(ctx context.Context, c *Collection, db *sql.DB) (state.Postg
 		replicationSQL = replicationSQLPostgres
 	}
 
-	err = db.QueryRowContext(ctx, WithQueryMarker(replicationSQL)).Scan(
+	err = db.QueryRowContext(ctx, replicationSQL).Scan(
 		&repl.InRecovery, &repl.CurrentXlogLocation, &repl.IsStreaming,
 		&repl.ReceiveLocation, &repl.ReplayLocation, &repl.ApplyByteLag,
 		&repl.ReplayTimestamp, &repl.ReplayTimestampAge,
@@ -103,7 +103,7 @@ func GetReplication(ctx context.Context, c *Collection, db *sql.DB) (state.Postg
 		sourceTable = "pg_stat_replication"
 	}
 
-	rows, err := db.QueryContext(ctx, WithQueryMarker(fmt.Sprintf(replicationStandbySQL, sourceTable)))
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(replicationStandbySQL, sourceTable))
 	if err != nil {
 		return repl, err
 	}
@@ -146,7 +146,7 @@ func GetIsReplica(ctx context.Context, logger *util.Logger, db *sql.DB) (bool, e
 
 func getIsReplica(ctx context.Context, db *sql.DB) (bool, error) {
 	var isReplica bool
-	err := db.QueryRowContext(ctx, WithQueryMarker("SELECT pg_catalog.pg_is_in_recovery()")).Scan(&isReplica)
+	err := db.QueryRowContext(ctx, "SELECT /* pganalyze-collector */ pg_catalog.pg_is_in_recovery()").Scan(&isReplica)
 	return isReplica, err
 }
 
@@ -158,12 +158,12 @@ func getIsReplicaAurora(ctx context.Context, db *sql.DB) (bool, error) {
 		return false, nil
 	}
 	var isReplica bool
-	err := db.QueryRowContext(ctx, WithQueryMarker("SELECT session_id <> 'MASTER_SESSION_ID' FROM pg_catalog.aurora_replica_status() WHERE server_id = pg_catalog.aurora_db_instance_identifier()")).Scan(&isReplica)
+	err := db.QueryRowContext(ctx, "SELECT /* pganalyze-collector */ session_id <> 'MASTER_SESSION_ID' FROM pg_catalog.aurora_replica_status() WHERE server_id = pg_catalog.aurora_db_instance_identifier()").Scan(&isReplica)
 	return isReplica, err
 }
 
 const auroraDbInstanceIdentifierSQL string = `
-SELECT 1 AS available
+SELECT /* pganalyze-collector */ 1 AS available
 	FROM pg_catalog.aurora_list_builtins()
  WHERE "Name" = 'aurora_db_instance_identifier'
 `
@@ -171,7 +171,7 @@ SELECT 1 AS available
 func auroraDbInstanceIdentifierExists(ctx context.Context, db *sql.DB) bool {
 	var available bool
 
-	err := db.QueryRowContext(ctx, WithQueryMarker(auroraDbInstanceIdentifierSQL)).Scan(&available)
+	err := db.QueryRowContext(ctx, auroraDbInstanceIdentifierSQL).Scan(&available)
 	if err != nil {
 		return false
 	}

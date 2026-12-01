@@ -37,7 +37,7 @@ const statementSQLStatsSinceFieldMinorVersion11 = "stats_since"
 const statementSQLIoTimeFieldsMinorVersion11 = "shared_blk_read_time + local_blk_read_time + temp_blk_read_time, shared_blk_write_time + local_blk_write_time + temp_blk_write_time"
 
 const statementStatsSQL string = `
-SELECT dbid, userid, queryid, %s, calls, %s, rows, shared_blks_hit, shared_blks_read,
+SELECT /* pganalyze-collector */ dbid, userid, queryid, %s, calls, %s, rows, shared_blks_hit, shared_blks_read,
 			 shared_blks_dirtied, shared_blks_written, local_blks_hit, local_blks_read,
 			 local_blks_dirtied, local_blks_written, temp_blks_read, temp_blks_written,
 			 %s,
@@ -46,11 +46,11 @@ SELECT dbid, userid, queryid, %s, calls, %s, rows, shared_blks_hit, shared_blks_
 	FROM %s`
 
 const statementTextSQL string = `
-SELECT dbid, userid, queryid, %s, query
+SELECT /* pganalyze-collector */ dbid, userid, queryid, %s, query
 	FROM %s`
 
 const statementExtensionVersionSQL string = `
-SELECT nspname,
+SELECT /* pganalyze-collector */ nspname,
        split_part(extversion, '.', 2),
        split_part(pae.default_version, '.', 2)
   FROM pg_extension pge
@@ -65,7 +65,7 @@ SELECT nspname,
 // server (not set if the server doesn't report an available version, and technically
 // not necessarily a number, so callers need to handle both)
 func getStatementExtensionVersions(ctx context.Context, db *sql.DB) (extSchema string, installedMinorVersion int16, availableMinorVersion null.String, err error) {
-	err = db.QueryRowContext(ctx, WithQueryMarker(statementExtensionVersionSQL)).Scan(&extSchema, &installedMinorVersion, &availableMinorVersion)
+	err = db.QueryRowContext(ctx, statementExtensionVersionSQL).Scan(&extSchema, &installedMinorVersion, &availableMinorVersion)
 	return
 }
 
@@ -119,7 +119,7 @@ func ResetStatements(ctx context.Context, c *Collection, db *sql.DB) (err error)
 		}
 		method = "pg_stat_statements_reset()"
 	}
-	_, err = db.ExecContext(ctx, WithQueryMarker("SELECT "+method))
+	_, err = db.ExecContext(ctx, "SELECT /* pganalyze-collector */ "+method)
 	return
 }
 
@@ -155,7 +155,7 @@ func GetStatementStats(ctx context.Context, c *Collection, db *sql.DB) (state.Po
 		statsSinceField = statementSQLStatsSinceFieldMinorVersion11
 	}
 
-	querySql := WithQueryMarker(fmt.Sprintf(statementStatsSQL, topLevelField, totalTimeField, ioTimeFields, optionalFields, statsSinceField, source.Table))
+	querySql := fmt.Sprintf(statementStatsSQL, topLevelField, totalTimeField, ioTimeFields, optionalFields, statsSinceField, source.Table)
 	rows, err := db.QueryContext(ctx, querySql)
 	if err != nil {
 		return nil, source.hintOutdatedExtension(c, err)
@@ -208,7 +208,7 @@ func GetStatementTexts(ctx context.Context, c *Collection, db *sql.DB) (statemen
 		topLevelField = statementSQLTopLevelFieldMinorVersion9
 	}
 
-	querySql := WithQueryMarker(fmt.Sprintf(statementTextSQL, topLevelField, source.Table))
+	querySql := fmt.Sprintf(statementTextSQL, topLevelField, source.Table)
 	rows, err := db.QueryContext(ctx, querySql)
 	if err != nil {
 		err = source.hintOutdatedExtension(c, err)
@@ -343,7 +343,7 @@ func getStatementSource(ctx context.Context, c *Collection, db *sql.DB, showtext
 
 	if err == sql.ErrNoRows {
 		c.Logger.PrintInfo("pg_stat_statements does not exist, trying to create extension...")
-		_, err = db.ExecContext(ctx, WithQueryMarker("CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public"))
+		_, err = db.ExecContext(ctx, "CREATE /* pganalyze-collector */ EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public")
 		if err != nil {
 			c.SelfTest.MarkCollectionAspectError(state.CollectionAspectPgStatStatements, "extension does not exist in database %s and could not be created: %s", c.Config.DbName, err)
 			c.Logger.PrintInfo("HINT - if you expect the extension to already be installed, please review the pganalyze documentation: https://pganalyze.com/docs/install/troubleshooting/pg_stat_statements")
