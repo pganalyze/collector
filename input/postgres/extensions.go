@@ -8,7 +8,7 @@ import (
 )
 
 const extensionsSQL string = `
-SELECT extname,
+SELECT /* pganalyze-collector */ extname,
        nspname,
 	   extversion
   FROM pg_extension
@@ -16,7 +16,7 @@ SELECT extname,
 	 `
 
 func GetExtensions(ctx context.Context, db *sql.DB, currentDatabaseOid state.Oid) ([]state.PostgresExtension, error) {
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+extensionsSQL)
+	rows, err := db.QueryContext(ctx, extensionsSQL)
 	if err != nil {
 		return nil, err
 	}

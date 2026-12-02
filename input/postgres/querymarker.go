@@ -1,3 +1,11 @@
 package postgres
 
-const QueryMarkerSQL string = "/* pganalyze-collector */ "
+import (
+	"strings"
+)
+
+const queryMarker string = "/* pganalyze-collector */"
+
+func collectorStatement(query string) bool {
+	return strings.Contains(query, queryMarker)
+}

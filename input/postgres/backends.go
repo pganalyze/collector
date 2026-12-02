@@ -18,7 +18,7 @@ END
 `
 
 const activitySQL string = `
-SELECT (extract(epoch from COALESCE(backend_start, pg_catalog.pg_postmaster_start_time()))::int::text || pg_catalog.to_char(pid, 'FM0000000'))::bigint,
+SELECT /* pganalyze-collector */ (extract(epoch from COALESCE(backend_start, pg_catalog.pg_postmaster_start_time()))::int::text || pg_catalog.to_char(pid, 'FM0000000'))::bigint,
 	datid, datname, usesysid, usename, pid, application_name, client_addr::text, client_port,
 	backend_start, xact_start, query_start, state_change, COALESCE(wait_event_type, '') = 'Lock' as waiting,
 	backend_xid, backend_xmin, wait_event_type, wait_event, backend_type, %s, state, query, %s
@@ -48,7 +48,7 @@ func GetBackends(ctx context.Context, c *Collection, db *sql.DB) ([]state.Postgr
 		sourceTable = "pg_catalog.pg_stat_activity"
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(activitySQL, blockingPidsField, queryIdField, sourceTable))
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(activitySQL, blockingPidsField, queryIdField, sourceTable))
 	if err != nil {
 		return nil, err
 	}

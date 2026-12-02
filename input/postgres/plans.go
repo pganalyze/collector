@@ -12,7 +12,7 @@ import (
 // Do not query with plan_type 'no plan', as it's a query without a meaningful plan (planid=0)
 // e.g. FETCH 50 IN "query-cursor_1"
 const auroraPlanSQL string = `
-SELECT
+SELECT /* pganalyze-collector */
 	userid, dbid, toplevel, queryid, planid,
 	explain_plan, plan_type, plan_captured_time,
 	calls, total_exec_time,
@@ -26,7 +26,7 @@ WHERE
 	plan_type IN ('estimate', 'actual')`
 
 const statPlanSQL string = `
-SELECT
+SELECT /* pganalyze-collector */
 	userid, dbid, toplevel, queryid, planid,
 	plan, 'estimate', current_timestamp,
 	calls, total_exec_time,
@@ -38,7 +38,7 @@ FROM
 	%s.pg_stat_plans(%t)`
 
 const plansExtensionSQL string = `
-SELECT nspname
+SELECT /* pganalyze-collector */ nspname
   FROM pg_extension pge
  INNER JOIN pg_namespace pgn ON pge.extnamespace = pgn.oid
  WHERE pge.extname = 'pg_stat_plans'
@@ -83,7 +83,7 @@ func GetPlans(ctx context.Context, c *Collection, db *sql.DB, showtext bool) (st
 		querySql = fmt.Sprintf(auroraPlanSQL, ioTimeFields, showtext)
 	} else {
 		var extSchema string
-		err = db.QueryRowContext(ctx, QueryMarkerSQL+plansExtensionSQL).Scan(&extSchema)
+		err = db.QueryRowContext(ctx, plansExtensionSQL).Scan(&extSchema)
 		if err == sql.ErrNoRows {
 			// In case the extension does not exist we return without an error here - because pg_stat_plans
 			// is not widely available yet, we don't want to confuse the test output.
@@ -96,7 +96,7 @@ func GetPlans(ctx context.Context, c *Collection, db *sql.DB, showtext bool) (st
 		querySql = fmt.Sprintf(statPlanSQL, extSchema, showtext)
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+querySql)
+	rows, err := db.QueryContext(ctx, querySql)
 	if err != nil {
 		return nil, nil, err
 	}

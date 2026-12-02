@@ -13,7 +13,7 @@ import (
 const functionsSQLHelperFilter = "n.nspname = 'pganalyze'"
 
 const functionsSQL string = `
-SELECT pp.oid,
+SELECT /* pganalyze-collector */ pp.oid,
 	   n.nspname,
 	   pp.proname,
 	   pl.lanname,
@@ -36,7 +36,7 @@ SELECT pp.oid,
 	   AND ($1 = '' OR (n.nspname || '.' || pp.proname) !~* $1)`
 
 const functionStatsSQL string = `
-SELECT funcid, calls, total_time, self_time
+SELECT /* pganalyze-collector */ funcid, calls, total_time, self_time
   FROM pg_stat_user_functions psuf
 	   INNER JOIN pg_catalog.pg_proc pp ON (psuf.funcid = pp.oid)
 	   INNER JOIN pg_catalog.pg_namespace n ON (pp.pronamespace = n.oid)
@@ -61,7 +61,7 @@ func GetFunctions(ctx context.Context, logger *util.Logger, db *sql.DB, postgres
 		systemCatalogFilter = relationSQLdefaultSystemCatalogFilter
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(functionsSQL, systemCatalogFilter), ignoreRegexp)
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(functionsSQL, systemCatalogFilter), ignoreRegexp)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func GetFunctionStats(ctx context.Context, db *sql.DB, postgresVersion state.Pos
 		systemCatalogFilter = relationSQLdefaultSystemCatalogFilter
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(functionStatsSQL, systemCatalogFilter), ignoreRegexp)
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(functionStatsSQL, systemCatalogFilter), ignoreRegexp)
 	if err != nil {
 		err = fmt.Errorf("FunctionStats/Query: %s", err)
 		return

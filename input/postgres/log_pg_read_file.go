@@ -14,12 +14,12 @@ import (
 
 // Only consider log files that may have been written to since the previous log
 // download, based on the configured log download interval
-const LogFileSql = "SELECT name FROM pg_catalog.pg_ls_logdir() WHERE modification > pg_catalog.now() - pg_catalog.make_interval(secs => $1)"
+const LogFileSql = "SELECT /* pganalyze-collector */ name FROM pg_catalog.pg_ls_logdir() WHERE modification > pg_catalog.now() - pg_catalog.make_interval(secs => $1)"
 
 // Read at most the trailing $3 bytes of each file, as determined by
 // ServerConfig.MaxLogParsingSize()
 const SuperUserReadLogFileSql = `
-SELECT (SELECT size FROM pg_catalog.pg_ls_logdir() WHERE name = $1),
+SELECT /* pganalyze-collector */ (SELECT size FROM pg_catalog.pg_ls_logdir() WHERE name = $1),
   pg_catalog.pg_read_file(
 	pg_catalog.current_setting('data_directory') || '/' || pg_catalog.current_setting('log_directory') || '/' || $1,
 	(SELECT GREATEST(size - $3, $2) FROM pg_catalog.pg_ls_logdir() WHERE name = $1),
@@ -27,7 +27,7 @@ SELECT (SELECT size FROM pg_catalog.pg_ls_logdir() WHERE name = $1),
   )
 ;`
 const HelperReadLogFile = `
-SELECT (SELECT size FROM pg_catalog.pg_ls_logdir() WHERE name = $1),
+SELECT /* pganalyze-collector */ (SELECT size FROM pg_catalog.pg_ls_logdir() WHERE name = $1),
   pganalyze.read_log_file(
 	$1,
 	(SELECT GREATEST(size - $3, $2) FROM pg_catalog.pg_ls_logdir() WHERE name = $1),
@@ -59,7 +59,7 @@ func LogPgReadFile(ctx context.Context, server *state.Server, opts state.Collect
 		return server.LogPrevState, nil, nil, err
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+LogFileSql, logDownloadWindow.Seconds())
+	rows, err := db.QueryContext(ctx, LogFileSql, logDownloadWindow.Seconds())
 	if err != nil {
 		err = fmt.Errorf("LogFileSql/Query: %s", err)
 		return server.LogPrevState, nil, nil, err
@@ -98,7 +98,7 @@ func LogPgReadFile(ctx context.Context, server *state.Server, opts state.Collect
 		var logData string
 		var newOffset int64
 		prevOffset := psl.ReadFileMarkers[fileName]
-		err = db.QueryRowContext(ctx, QueryMarkerSQL+logReadSql, fileName, prevOffset, maxLogParsingSize).Scan(&newOffset, &logData)
+		err = db.QueryRowContext(ctx, logReadSql, fileName, prevOffset, maxLogParsingSize).Scan(&newOffset, &logData)
 		if err != nil {
 			err = fmt.Errorf("LogReadSql/QueryRow: %s", err)
 			return server.LogPrevState, nil, nil, err

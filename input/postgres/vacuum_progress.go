@@ -25,7 +25,7 @@ COALESCE(v.indexes_total, 0) AS indexes_total,
 COALESCE(v.indexes_processed, 0) AS indexes_processed`
 
 const vacuumProgressSQLDefault string = `
-WITH activity AS (
+WITH /* pganalyze-collector */ activity AS (
 	SELECT pg_catalog.to_char(pid, 'FM0000000') AS padded_pid,
 	       EXTRACT(epoch FROM a.query_start)::int::text AS query_start_epoch,
 				 EXTRACT(epoch FROM COALESCE(backend_start, pg_catalog.pg_postmaster_start_time()))::int::text AS backend_start_epoch,
@@ -88,7 +88,7 @@ func GetVacuumProgress(ctx context.Context, c *Collection, db *sql.DB) ([]state.
 	}
 	sql = fmt.Sprintf(vacuumProgressSQLDefault, activitySourceTable, fields, vacuumSourceTable)
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+sql, c.Config.IgnoreSchemaRegexp)
+	rows, err := db.QueryContext(ctx, sql, c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		return nil, err
 	}

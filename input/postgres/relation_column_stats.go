@@ -11,7 +11,7 @@ import (
 )
 
 const columnStatsSQL = `
-SELECT schemaname, tablename, attname, inherited, null_frac, avg_width, n_distinct, correlation
+SELECT /* pganalyze-collector */ schemaname, tablename, attname, inherited, null_frac, avg_width, n_distinct, correlation
   FROM %s
  WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
    AND ($1 = '' OR (schemaname || '.' || tablename) !~* $1)
@@ -57,7 +57,7 @@ func GetColumnStats(ctx context.Context, c *Collection, db *sql.DB, dbName strin
 		}
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(columnStatsSQL, sourceTable), c.Config.IgnoreSchemaRegexp)
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(columnStatsSQL, sourceTable), c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		return nil, err
 	}

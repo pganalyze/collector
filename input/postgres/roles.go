@@ -11,7 +11,7 @@ import (
 
 // See also https://www.postgresql.org/docs/current/static/catalog-pg-database.html
 const rolesSQL string = `
-SELECT oid,
+SELECT /* pganalyze-collector */ oid,
 			 rolname,
 			 rolinherit,
 			 rolcanlogin,
@@ -39,7 +39,7 @@ func getRoles(ctx context.Context, db *sql.DB, systemType string) ([]state.Postg
 		cloudSuperuserName = "cloudsqlsuperuser"
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+rolesSQL, cloudSuperuserName)
+	rows, err := db.QueryContext(ctx, rolesSQL, cloudSuperuserName)
 	if err != nil {
 		return nil, err
 	}
