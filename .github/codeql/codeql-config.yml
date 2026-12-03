@@ -1,0 +1,13 @@
+name: "pganalyze-collector CodeQL config"
+
+# Keep the default query suite (security queries only). "security-extended" and
+# "security-and-quality" add many lower-precision and style alerts.
+
+paths-ignore:
+  # Vendored Go modules (including pg_query_go's C sources)
+  - vendor/**
+  # Generated protobuf code
+  - output/pganalyze_collector/**
+  # Tests and fixtures: alerts here (hardcoded credentials, etc.) are noise
+  - "**/testdata/**"
+  - integration_test/**
