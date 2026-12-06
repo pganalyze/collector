@@ -3,6 +3,8 @@ package tembo
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -181,6 +183,12 @@ func getSystemInfo(ctx context.Context, metricsUrl string, query string, client 
 	resp, err := client.Do(req)
 	if err != nil {
 		return Response{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return Response{}, fmt.Errorf("unexpected status code: %d, response body: %s", resp.StatusCode, string(body))
 	}
 
 	var result Response
