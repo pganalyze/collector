@@ -64,7 +64,7 @@ jobs:
     steps:
     - name: Install vector
       run: |
-        sudo bash -c "$(curl -L https://setup.vector.dev)"
+        sudo bash -c "$(curl -L https://install.datadoghq.com/vector/setup.sh)"
         sudo apt-get install vector
 
     - name: Check out code
