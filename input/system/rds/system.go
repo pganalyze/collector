@@ -62,6 +62,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 	if err != nil {
 		server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error getting session: %v", err)
 		logger.PrintError("Rds/System: Encountered error getting session: %v\n", err)
+		system.Info.ClusterIDUnknown = true
 		return
 	}
 
@@ -71,6 +72,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 	if err != nil {
 		server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error finding instance: %v", err)
 		logger.PrintError("Rds/System: Encountered error when looking for instance: %v\n", err)
+		system.Info.ClusterIDUnknown = true
 		return
 	}
 

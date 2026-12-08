@@ -125,6 +125,9 @@ message System {
   int32 data_directory_disk_partition_idx = 30; // Disk partition that the PostgreSQL data directory lives on
   int32 xlog_disk_partition_idx = 31;           // Disk partition that the PostgreSQL WAL lives on
   uint64 xlog_used_bytes = 32;                  // Size of the WAL directory, in bytes (not necessarily the same as used bytes on the WAL partition!)
+
+  // Whether the collector failed to look up the cluster ID (cluster_id is then empty, but the server may still be in a cluster)
+  bool cluster_id_unknown = 33;
 }
 
 message SystemInformation {

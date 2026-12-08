@@ -23,6 +23,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 	if err != nil {
 		server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error getting cluster info: %s", err)
 		logger.PrintError("CrunchyBridge/System: Encountered error when getting cluster info %v\n", err)
+		system.Info.ClusterIDUnknown = true
 		return
 	}
 	if clusterInfo.ParentID.Valid {

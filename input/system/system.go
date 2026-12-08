@@ -86,6 +86,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 	system.Info.SystemScope = config.SystemScope
 	if config.ClusterID != "" {
 		system.Info.ClusterID = config.ClusterID
+		system.Info.ClusterIDUnknown = false
 	}
 
 	return

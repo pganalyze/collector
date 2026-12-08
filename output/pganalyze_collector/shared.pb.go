@@ -1058,8 +1058,10 @@ type System struct {
 	DataDirectoryDiskPartitionIdx int32                       `protobuf:"varint,30,opt,name=data_directory_disk_partition_idx,json=dataDirectoryDiskPartitionIdx,proto3" json:"data_directory_disk_partition_idx,omitempty"` // Disk partition that the PostgreSQL data directory lives on
 	XlogDiskPartitionIdx          int32                       `protobuf:"varint,31,opt,name=xlog_disk_partition_idx,json=xlogDiskPartitionIdx,proto3" json:"xlog_disk_partition_idx,omitempty"`                              // Disk partition that the PostgreSQL WAL lives on
 	XlogUsedBytes                 uint64                      `protobuf:"varint,32,opt,name=xlog_used_bytes,json=xlogUsedBytes,proto3" json:"xlog_used_bytes,omitempty"`                                                     // Size of the WAL directory, in bytes (not necessarily the same as used bytes on the WAL partition!)
-	unknownFields                 protoimpl.UnknownFields
-	sizeCache                     protoimpl.SizeCache
+	// Whether the collector failed to look up the cluster ID (cluster_id is then empty, but the server may still be in a cluster)
+	ClusterIdUnknown bool `protobuf:"varint,33,opt,name=cluster_id_unknown,json=clusterIdUnknown,proto3" json:"cluster_id_unknown,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *System) Reset() {
@@ -1230,6 +1232,13 @@ func (x *System) GetXlogUsedBytes() uint64 {
 		return x.XlogUsedBytes
 	}
 	return 0
+}
+
+func (x *System) GetClusterIdUnknown() bool {
+	if x != nil {
+		return x.ClusterIdUnknown
+	}
+	return false
 }
 
 type SystemInformation struct {
@@ -3256,7 +3265,7 @@ const file_shared_proto_rawDesc = "" +
 	"\x1cSTATEMENT_LOG_EXPLAIN_SOURCE\x10\x00\x12\x1f\n" +
 	"\x1bAUTO_EXPLAIN_EXPLAIN_SOURCE\x10\x01\x12\x1b\n" +
 	"\x17EXTERNAL_EXPLAIN_SOURCE\x10\x02\x12\x1a\n" +
-	"\x16GENERIC_EXPLAIN_SOURCE\x10\x03\"\xce\v\n" +
+	"\x16GENERIC_EXPLAIN_SOURCE\x10\x03\"\xfc\v\n" +
 	"\x06System\x12U\n" +
 	"\x12system_information\x18\x01 \x01(\v2&.pganalyze.collector.SystemInformationR\x11systemInformation\x12\x1b\n" +
 	"\tsystem_id\x18\x02 \x01(\tR\bsystemId\x12!\n" +
@@ -3279,7 +3288,8 @@ const file_shared_proto_rawDesc = "" +
 	"\x19disk_partition_statistics\x18\x16 \x03(\v2+.pganalyze.collector.DiskPartitionStatisticR\x17diskPartitionStatistics\x12H\n" +
 	"!data_directory_disk_partition_idx\x18\x1e \x01(\x05R\x1ddataDirectoryDiskPartitionIdx\x125\n" +
 	"\x17xlog_disk_partition_idx\x18\x1f \x01(\x05R\x14xlogDiskPartitionIdx\x12&\n" +
-	"\x0fxlog_used_bytes\x18  \x01(\x04R\rxlogUsedBytes\"\x8b\a\n" +
+	"\x0fxlog_used_bytes\x18  \x01(\x04R\rxlogUsedBytes\x12,\n" +
+	"\x12cluster_id_unknown\x18! \x01(\bR\x10clusterIdUnknown\"\x8b\a\n" +
 	"\x11SystemInformation\x12E\n" +
 	"\x04type\x18\x01 \x01(\x0e21.pganalyze.collector.SystemInformation.SystemTypeR\x04type\x12S\n" +
 	"\vself_hosted\x18\x02 \x01(\v20.pganalyze.collector.SystemInformationSelfHostedH\x00R\n" +
