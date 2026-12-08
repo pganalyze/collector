@@ -20,7 +20,7 @@ RUN tar -C /usr/local -xzf go.tar.gz
 # Vector, only needed by the otel-vector test
 ARG INSTALL_VECTOR=false
 RUN if [ "$INSTALL_VECTOR" = true ]; then \
-      bash -c "$(curl -L https://setup.vector.dev)" && apt-get install -y vector; \
+      bash -c "$(curl -L https://install.datadoghq.com/vector/setup.sh)" && apt-get install -y vector; \
     fi
 
 # Build the collector
