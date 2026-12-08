@@ -109,6 +109,8 @@ var autoVacuum = analyzeGroup{
 			`(?:frozen: (?P<frozen_pages>\d+) pages from table \((?P<frozen_pages_pct>[\d.]+)% of total\) had (?P<frozen_tuples>\d+) tuples frozen)?,?\s*` + // Postgres 16+
 			`(?:visibility map: (?P<vm_all_visible>\d+) pages set all-visible, (?P<vm_all_frozen>\d+) pages set all-frozen \((?P<vm_all_visible_prev>\d+) were all-visible\))?\s*` + // Postgres 18+
 			`(?:index scan (?P<idxscan_status>not needed|needed|bypassed|bypassed by failsafe): (?P<idxscan_pages>\d+) pages from table \((?P<idxscan_pages_pct>[\d.]+)% of total\) (?:have|had) (?P<idxscan_dead>\d+) dead item identifiers(?: removed)?)?,?\s*` + // Postgres 14+
+			`(?:parallel workers: index vacuum: \d+ planned, \d+ launched in total)?\s*` + // Postgres 19+
+			`(?:parallel workers: index cleanup: \d+ planned, \d+ launched)?\s*` + // Postgres 19+
 			`(?:max_dead_tuples:(?P<max_dead_tuples>\d+),\s*)?` + // AlloyDB
 			`(?P<idx_details>(?:index ".+?": pages: \d+ in total, \d+ newly deleted, \d+ currently deleted, \d+ reusable,?\s*)*)?` + // Postgres 14+
 			`(?:delay time: [\d.]+ ms)?,?\s*` + // Postgres 18+ (track_cost_delay_timing)
@@ -116,8 +118,9 @@ var autoVacuum = analyzeGroup{
 			`(?:avg read rate: (?P<io_read_rate>[\d.]+) MB/s, avg write rate: (?P<io_write_rate>[\d.]+) MB/s)?,?\s*` + // Postgres 14+
 			`buffer usage: (?P<buffer_hits>\d+) hits, (?P<buffer_misses>\d+) (?:misses|reads), (?P<buffers_dirtied>\d+) dirtied,?\s*` +
 			`(?:avg read rate: (?P<io_read_rate_13>[\d.]+) MB/s, avg write rate: (?P<io_write_rate_13>[\d.]+) MB/s)?,?\s*` + // Postgres 13 and older
-			`(?:WAL usage: (?P<wal_records>\d+) records, (?P<wal_fpis>\d+) full page images, (?P<wal_bytes>\d+) bytes)?,?\s*` + // Postgres 14+
+			`(?:WAL usage: (?P<wal_records>\d+) records, (?P<wal_fpis>\d+) full page images, (?P<wal_bytes>\d+) bytes(?:, \d+ full page image bytes)?)?,?\s*` + // Postgres 14+ (full page image bytes: Postgres 19+)
 			`(?:(?P<wal_buffers_full>\d+) buffers full)?\s*` + // Postgres 18+
+			`(?:memory usage: dead item storage [\d.]+ MB accumulated across \d+ resets? \(limit [\d.]+ MB each\))?\s*` + // Postgres 19+
 			`system usage: CPU(?:(?: (?P<cpu_s>[\d.]+)s/(?P<cpu_u>[\d.]+)u sec elapsed (?P<cpu_tot>[\d.]+) sec)|(?:: user: (?P<cpu_user>[\d.]+) s, system: (?P<cpu_system>[\d.]+) s, elapsed: (?P<cpu_elapsed>[\d.]+) s))\s*` +
 			`(?:prefetch hit: (?P<alloy_prefetch_hit>\d+) prefetch io: (?P<alloy_prefetch_io>\d+) second prefetch hit: (?P<alloy_second_prefetch_hit>\d+) second prefetch io: (?P<alloy_second_prefetch_io>\d+))?`),
 		secrets: []state.LogSecretKind{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -132,7 +135,7 @@ var autoAnalyze = analyzeGroup{
 			`(?:I/O timings: read: ([\d.]+) ms, write: ([\d.]+) ms)?\s*` + // Postgres 14+
 			`(?:avg read rate: ([\d.]+) MB/s, avg write rate: ([\d.]+) MB/s)?\s*` + // Postgres 14+
 			`(?:buffer usage: (\d+) hits, (\d+) (?:misses|reads), (\d+) dirtied)?\s*` + // Postgres 14+
-			`(?:WAL usage: \d+ records, \d+ full page images, \d+ bytes(?:, \d+ buffers full)?)?\s*` + // Postgres 18+
+			`(?:WAL usage: \d+ records, \d+ full page images, \d+ bytes(?:, \d+ full page image bytes)?(?:, \d+ buffers full)?)?\s*` + // Postgres 18+ (full page image bytes: Postgres 19+)
 			`system usage: CPU(?:(?: ([\d.]+)s/([\d.]+)u sec elapsed ([\d.]+) sec)|(?:: user: ([\d.]+) s, system: ([\d.]+) s, elapsed: ([\d.]+) s))`),
 		secrets: []state.LogSecretKind{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	},
@@ -146,7 +149,7 @@ var checkpointStarting = analyzeGroup{
 }
 var checkpointComplete = analyzeGroup{
 	primary: match{
-		regexp: regexp.MustCompile(`^(checkpoint|restartpoint) complete: wrote (\d+) buffers \(([\d\.]+)%\)` +
+		regexp: regexp.MustCompile(`^(checkpoint|restartpoint) complete:(?:(?: [a-z-]+)*:)? wrote (\d+) buffers \(([\d\.]+)%\)` +
 			`(?:, wrote (\d+) SLRU buffers)?; ` + // Postgres 18+
 			`(\d+) (?:transaction log|WAL) file\(s\) added, (\d+) removed, (\d+) recycled; ` +
 			`write=([\d\.]+) s, sync=([\d\.]+) s, total=([\d\.]+) s; ` +
