@@ -192,7 +192,7 @@ var connectionAuthorized = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
 	primary: match{
 		prefixes: []string{"connection authorized: "},
-		regexp:   regexp.MustCompile(`^connection authorized: user=\w+( database=\w+)?( application_name=.+)?( SSL enabled \(protocol=([\w.]+), cipher=[\w-]+, compression=\w+\))?`),
+		regexp:   regexp.MustCompile(`^connection authorized: user=\S+( database=\S+)?( application_name=.+?)?( SSL enabled \(protocol=([\w.]+), cipher=[\w-]+(?:, bits=\d+)?(?:, compression=\w+)?\))?(?s:\s.*)?$`),
 		secrets:  []state.LogSecretKind{0, 0, 0, 0},
 	},
 }
@@ -200,7 +200,7 @@ var connectionAuthenticated = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHENTICATED,
 	primary: match{
 		prefixes: []string{"connection authenticated: "},
-		regexp:   regexp.MustCompile(`^connection authenticated: (?:user|identity)="\w+" method=\w+ \(\w+:\d+\)`),
+		regexp:   regexp.MustCompile(`^connection authenticated: (?:user|identity)=".+?" method=[\w-]+ \(.+?:\d+\)`),
 		secrets:  []state.LogSecretKind{},
 	},
 }

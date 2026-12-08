@@ -306,6 +306,14 @@ var tests = []testpair{
 		}, {
 			Content: "connection authorized: user=myuser database=myuser application_name=puma: cluster worker 2: 44125 [myapp]",
 		}, {
+			Content: "connection authorized: user=my-user database=mydb application_name=psql SSL enabled (protocol=TLSv1.3, cipher=TLS_AES_256_GCM_SHA384, bits=256)",
+		}, {
+			Content: "connection authorized: user=myuser database=mydb application_name=psql SSL enabled (protocol=TLSv1.2, cipher=ECDHE-RSA-AES256-GCM-SHA384, bits=256, compression=off)",
+		}, {
+			Content: "connection authorized: user=myuser database=mydb GSS (authenticated=yes, encrypted=yes, delegated_credentials=no, principal=myuser@EXAMPLE.COM)",
+		}, {
+			Content: `connection authenticated: identity="myuser" method=scram-sha-256 (/etc/postgresql/pg_hba.conf:5)`,
+		}, {
 			Content: "pg_hba.conf rejects connection for host \"172.1.0.1\", user \"myuser\", database \"mydb\", SSL on",
 		}, {
 			Content:  "no pg_hba.conf entry for host \"8.8.8.8\", user \"postgres\", database \"postgres\", SSL off",
@@ -367,6 +375,24 @@ var tests = []testpair{
 			ReviewedForSecrets: true,
 		}, {
 			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
+			ReviewedForSecrets: true,
+		}, {
+			Classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
+			Details: map[string]interface{}{
+				"ssl_protocol": "TLSv1.3",
+			},
+			ReviewedForSecrets: true,
+		}, {
+			Classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
+			Details: map[string]interface{}{
+				"ssl_protocol": "TLSv1.2",
+			},
+			ReviewedForSecrets: true,
+		}, {
+			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
+			ReviewedForSecrets: true,
+		}, {
+			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_AUTHENTICATED,
 			ReviewedForSecrets: true,
 		}, {
 			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_REJECTED,
