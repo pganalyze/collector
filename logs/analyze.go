@@ -281,11 +281,17 @@ var connectionLostSocketError = analyzeGroup{
 		secrets:  []state.LogSecretKind{0},
 	},
 }
+var signalSenderDetail = match{
+	prefixes: []string{"Signal sent by PID "},
+	regexp:   regexp.MustCompile(`^Signal sent by PID \d+, UID \d+\.$`), // Postgres 19+
+	secrets:  []state.LogSecretKind{},
+}
 var connectionTerminated = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_CONNECTION_TERMINATED,
 	primary: match{
 		prefixes: []string{"terminating connection due to administrator command"},
 	},
+	detail: signalSenderDetail,
 }
 var outOfConnections = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_OUT_OF_CONNECTIONS,
@@ -458,6 +464,7 @@ var autovacuumLauncherShuttingDown = analyzeGroup{
 	primary: match{
 		prefixes: []string{"autovacuum launcher shutting down", "terminating autovacuum process due to administrator command"},
 	},
+	detail: signalSenderDetail,
 }
 var serverCrashed = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_SERVER_CRASHED,
@@ -681,6 +688,7 @@ var standbyStoppedStreaming = analyzeGroup{
 	primary: match{
 		prefixes: []string{"terminating walreceiver process due to administrator command"},
 	},
+	detail: signalSenderDetail,
 }
 var standbyConsistentRecoveryState = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_STANDBY_CONSISTENT_RECOVERY_STATE,
@@ -696,7 +704,15 @@ var standbyStatementCanceled = analyzeGroup{
 		prefixes: []string{"canceling statement due to conflict with recovery"},
 	},
 	detail: match{
-		prefixes: []string{"User query might have needed to see row versions that must be removed."},
+		prefixes: []string{
+			"User query might have needed to see row versions that must be removed.",
+			"User was holding shared buffer pin for too long.",
+			"User was holding a relation lock for too long.",
+			"User was or might have been using tablespace that must be dropped.",
+			"User was using a logical replication slot that must be invalidated.",
+			"User transaction caused deadlock with recovery.",        // Postgres 19+
+			"User transaction caused buffer deadlock with recovery.", // Postgres 19+
+		},
 	},
 }
 var regexpInvalidTimeline = analyzeGroup{
@@ -1568,6 +1584,11 @@ var otherContextPatterns = []match{
 		prefixes: []string{"JSON data, line "},
 		regexp:   regexp.MustCompile(`^JSON data, line (\d+): (.+)`),
 		secrets:  []state.LogSecretKind{0, state.TableDataLogSecret},
+	},
+	{
+		prefixes: []string{"waiting for "},
+		regexp:   regexp.MustCompile(`^waiting for \w+ on [\w ()\[\],]+$`), // Postgres 19+
+		secrets:  []state.LogSecretKind{},
 	},
 	{
 		prefixes: []string{"portal \"", "unnamed portal "},

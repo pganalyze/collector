@@ -544,6 +544,27 @@ var tests = []testpair{
 		}},
 		nil,
 	},
+	{ // 19+ adds the signal sender
+		[]state.LogLine{{
+			Content:  "terminating connection due to administrator command",
+			LogLevel: pganalyze_collector.LogLineInformation_FATAL,
+			UUID:     uuid.UUID{1},
+		}, {
+			Content:  "Signal sent by PID 12345, UID 1000.",
+			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
+		}},
+		[]state.LogLine{{
+			LogLevel:           pganalyze_collector.LogLineInformation_FATAL,
+			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_TERMINATED,
+			UUID:               uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_DETAIL,
+			ParentUUID:         uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	},
 	{
 		[]state.LogLine{{
 			Content:  "remaining connection slots are reserved for non-replication superuser connections",
@@ -1106,6 +1127,27 @@ var tests = []testpair{
 				ByteEnd: 24,
 				Kind:    state.StatementTextLogSecret,
 			}},
+		}},
+		nil,
+	},
+	{ // 19+ adds the lock that was waited for as context
+		[]state.LogLine{{
+			Content:  "canceling statement due to lock timeout",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{1},
+		}, {
+			Content:  "waiting for ShareLock on transaction 123",
+			LogLevel: pganalyze_collector.LogLineInformation_CONTEXT,
+		}},
+		[]state.LogLine{{
+			Classification:     pganalyze_collector.LogLineInformation_LOCK_TIMEOUT,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_CONTEXT,
+			ParentUUID:         uuid.UUID{1},
+			ReviewedForSecrets: true,
 		}},
 		nil,
 	},
@@ -3140,6 +3182,62 @@ index scan needed: 1 pages from table (100.00% of total) had 60 dead item identi
 		[]state.LogLine{{
 			Classification:     pganalyze_collector.LogLineInformation_STANDBY_STOPPED_STREAMING,
 			LogLevel:           pganalyze_collector.LogLineInformation_FATAL,
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	}, {
+		[]state.LogLine{{
+			Content:  "canceling statement due to conflict with recovery",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{1},
+		}, {
+			Content:  "User was holding a relation lock for too long.",
+			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
+		}, {
+			Content:  "canceling statement due to conflict with recovery",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{2},
+		}, {
+			Content:  "User was holding shared buffer pin for too long.",
+			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
+		}},
+		[]state.LogLine{{
+			Classification:     pganalyze_collector.LogLineInformation_STANDBY_STATEMENT_CANCELED,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_DETAIL,
+			ParentUUID:         uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			Classification:     pganalyze_collector.LogLineInformation_STANDBY_STATEMENT_CANCELED,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{2},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_DETAIL,
+			ParentUUID:         uuid.UUID{2},
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	}, { // 19+ separates the startup deadlock from the buffer pin deadlock
+		[]state.LogLine{{
+			Content:  "canceling statement due to conflict with recovery",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{1},
+		}, {
+			Content:  "User transaction caused deadlock with recovery.",
+			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
+		}},
+		[]state.LogLine{{
+			Classification:     pganalyze_collector.LogLineInformation_STANDBY_STATEMENT_CANCELED,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_DETAIL,
+			ParentUUID:         uuid.UUID{1},
 			ReviewedForSecrets: true,
 		}},
 		nil,
