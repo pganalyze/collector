@@ -550,7 +550,7 @@ var tests = []testpair{
 			LogLevel: pganalyze_collector.LogLineInformation_FATAL,
 			UUID:     uuid.UUID{1},
 		}, {
-			Content:  "Signal sent by PID 12345, UID 1000.",
+			Content:  "Signal sent by PID 12345, UID 1000.\n",
 			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
 		}},
 		[]state.LogLine{{
@@ -1136,7 +1136,14 @@ var tests = []testpair{
 			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
 			UUID:     uuid.UUID{1},
 		}, {
-			Content:  "waiting for ShareLock on transaction 123",
+			Content:  "waiting for ShareLock on virtual transaction 3/1234\n",
+			LogLevel: pganalyze_collector.LogLineInformation_CONTEXT,
+		}, {
+			Content:  "canceling statement due to lock timeout",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{2},
+		}, {
+			Content:  "waiting for AccessShareLock on pg_database.datfrozenxid of database 5\n",
 			LogLevel: pganalyze_collector.LogLineInformation_CONTEXT,
 		}},
 		[]state.LogLine{{
@@ -1147,6 +1154,15 @@ var tests = []testpair{
 		}, {
 			LogLevel:           pganalyze_collector.LogLineInformation_CONTEXT,
 			ParentUUID:         uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			Classification:     pganalyze_collector.LogLineInformation_LOCK_TIMEOUT,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{2},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_CONTEXT,
+			ParentUUID:         uuid.UUID{2},
 			ReviewedForSecrets: true,
 		}},
 		nil,

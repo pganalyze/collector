@@ -283,7 +283,7 @@ var connectionLostSocketError = analyzeGroup{
 }
 var signalSenderDetail = match{
 	prefixes: []string{"Signal sent by PID "},
-	regexp:   regexp.MustCompile(`^Signal sent by PID \d+, UID \d+\.$`), // Postgres 19+
+	regexp:   regexp.MustCompile(`^Signal sent by PID \d+, UID \d+\.`), // Postgres 19+
 	secrets:  []state.LogSecretKind{},
 }
 var connectionTerminated = analyzeGroup{
@@ -1587,7 +1587,7 @@ var otherContextPatterns = []match{
 	},
 	{
 		prefixes: []string{"waiting for "},
-		regexp:   regexp.MustCompile(`^waiting for \w+ on [\w ()\[\],]+$`), // Postgres 19+
+		regexp:   regexp.MustCompile(`^waiting for \w+ on [\w ()\[\],./]+`), // Postgres 19+
 		secrets:  []state.LogSecretKind{},
 	},
 	{
