@@ -29,6 +29,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 		server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error getting credential: %v", err)
 		server.SelfTest.HintCollectionAspect(state.CollectionAspectSystemStats, "Make sure the managed identity is assigned to the collector VM.")
 		logger.PrintError("Azure/System: Encountered error getting credential: %v\n", err)
+		system.Info.ClusterIDUnknown = true
 		return
 	}
 
@@ -39,6 +40,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 	if err != nil {
 		server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error making a Flexible Server client: %v", err)
 		logger.PrintError("Azure/System: Failed to make a Flexible Server client: %v\n", err)
+		system.Info.ClusterIDUnknown = true
 		return
 	}
 	// Search a server from the list
@@ -50,6 +52,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 			server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error advancing page of Flexible Server list: %v", err)
 			server.SelfTest.HintCollectionAspect(state.CollectionAspectSystemStats, "Make sure the Monitoring Reader permission of the database is granted to the managed identity.")
 			logger.PrintError("Azure/System: Failed to advance page of Flexible Server list: %v\n", err)
+			system.Info.ClusterIDUnknown = true
 			return
 		}
 		for _, v := range page.Value {
@@ -107,6 +110,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 		if err != nil {
 			server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error making a Cosmos DB client: %v", err)
 			logger.PrintError("Azure/System: Failed to make a Cosmos DB client: %v\n", err)
+			system.Info.ClusterIDUnknown = true
 			return
 		}
 		// Search a server from the list
@@ -167,6 +171,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 		// This is reached when the managed identity is assigned to _some_ databases but not the one that we want to get the info
 		server.SelfTest.MarkCollectionAspectWarning(state.CollectionAspectSystemStats, "unable to find the database server info")
 		server.SelfTest.HintCollectionAspect(state.CollectionAspectSystemStats, "Make sure the Monitoring Reader permission of the database is granted to the managed identity.")
+		system.Info.ClusterIDUnknown = true
 		return
 	}
 

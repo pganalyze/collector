@@ -41,11 +41,13 @@ func GetSystemState(server *state.Server, logger *util.Logger, skipHelperRun boo
 		if err != nil {
 			server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error running system stats helper process: %s", err)
 			logger.PrintVerbose("Selfhosted/System: Could not run helper process: %s", err)
+			system.Info.ClusterIDUnknown = true
 		} else {
 			err = json.Unmarshal(statusBytes, &status)
 			if err != nil {
 				server.SelfTest.MarkCollectionAspectError(state.CollectionAspectSystemStats, "error reading system stats helper output: %s", err)
 				logger.PrintVerbose("Selfhosted/System: Could not unmarshal helper status: %s", err)
+				system.Info.ClusterIDUnknown = true
 			}
 
 			system.XlogUsedBytes = status.XlogUsedBytes

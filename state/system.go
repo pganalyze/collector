@@ -39,10 +39,11 @@ const (
 )
 
 type SystemInfo struct {
-	Type        SystemType
-	SystemScope string
-	SystemID    string
-	ClusterID   string
+	Type             SystemType
+	SystemScope      string
+	SystemID         string
+	ClusterID        string
+	ClusterIDUnknown bool
 
 	SelfHosted    *SystemInfoSelfHosted
 	AmazonRds     *SystemInfoAmazonRds
