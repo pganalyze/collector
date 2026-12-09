@@ -306,6 +306,14 @@ var tests = []testpair{
 		}, {
 			Content: "connection authorized: user=myuser database=myuser application_name=puma: cluster worker 2: 44125 [myapp]",
 		}, {
+			Content: "connection authorized: user=my-user database=mydb application_name=psql SSL enabled (protocol=TLSv1.3, cipher=TLS_AES_256_GCM_SHA384, bits=256)",
+		}, {
+			Content: "connection authorized: user=myuser database=mydb application_name=psql SSL enabled (protocol=TLSv1.2, cipher=ECDHE-RSA-AES256-GCM-SHA384, bits=256, compression=off)",
+		}, {
+			Content: "connection authorized: user=myuser database=mydb GSS (authenticated=yes, encrypted=yes, delegated_credentials=no, principal=myuser@EXAMPLE.COM)",
+		}, {
+			Content: `connection authenticated: identity="myuser" method=scram-sha-256 (/etc/postgresql/pg_hba.conf:5)`,
+		}, {
 			Content: "pg_hba.conf rejects connection for host \"172.1.0.1\", user \"myuser\", database \"mydb\", SSL on",
 		}, {
 			Content:  "no pg_hba.conf entry for host \"8.8.8.8\", user \"postgres\", database \"postgres\", SSL off",
@@ -367,6 +375,29 @@ var tests = []testpair{
 			ReviewedForSecrets: true,
 		}, {
 			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
+			ReviewedForSecrets: true,
+		}, {
+			Classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
+			Details: map[string]interface{}{
+				"ssl_protocol": "TLSv1.3",
+			},
+			ReviewedForSecrets: true,
+		}, {
+			Classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
+			Details: map[string]interface{}{
+				"ssl_protocol": "TLSv1.2",
+			},
+			ReviewedForSecrets: true,
+		}, {
+			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
+			ReviewedForSecrets: true,
+			SecretMarkers: []state.LogSecretMarker{{
+				ByteStart: 48,
+				ByteEnd:   143,
+				Kind:      state.UnidentifiedLogSecret,
+			}},
+		}, {
+			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_AUTHENTICATED,
 			ReviewedForSecrets: true,
 		}, {
 			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_REJECTED,
@@ -514,6 +545,27 @@ var tests = []testpair{
 		[]state.LogLine{{
 			LogLevel:           pganalyze_collector.LogLineInformation_FATAL,
 			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_TERMINATED,
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	},
+	{ // 19+ adds the signal sender
+		[]state.LogLine{{
+			Content:  "terminating connection due to administrator command",
+			LogLevel: pganalyze_collector.LogLineInformation_FATAL,
+			UUID:     uuid.UUID{1},
+		}, {
+			Content:  "Signal sent by PID 12345, UID 1000.\n",
+			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
+		}},
+		[]state.LogLine{{
+			LogLevel:           pganalyze_collector.LogLineInformation_FATAL,
+			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_TERMINATED,
+			UUID:               uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_DETAIL,
+			ParentUUID:         uuid.UUID{1},
 			ReviewedForSecrets: true,
 		}},
 		nil,
@@ -688,6 +740,47 @@ var tests = []testpair{
 				"bufs_written": 3, "segs_added": 0, "segs_removed": 0, "segs_recycled": 0,
 				"sync_rels": 2, "distance_kb": 22, "estimate_kb": 832327,
 				"lsn": "1/D72C34D0", "redo_lsn": "1/D72C3478", "slru_buffers": 0,
+			},
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	},
+	{ // 19+ syntax: checkpoint options are included
+		[]state.LogLine{{
+			Content: "checkpoint complete: fast wait: wrote 3 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.302 s, sync=0.015 s, total=0.353 s; sync files=2, longest=0.015 s, average=0.008 s; distance=22 kB, estimate=832327 kB; lsn=1/D72C34D0, redo lsn=1/0D72C378",
+		}, {
+			Content: "checkpoint complete:: wrote 3 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.302 s, sync=0.015 s, total=0.353 s; sync files=2, longest=0.015 s, average=0.008 s; distance=22 kB, estimate=832327 kB; lsn=1/D72C34D0, redo lsn=1/0D72C378",
+		}, {
+			Content: "restartpoint complete: time: wrote 3 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.302 s, sync=0.015 s, total=0.353 s; sync files=2, longest=0.015 s, average=0.008 s; distance=22 kB, estimate=832327 kB; lsn=1/D72C34D0, redo lsn=1/0D72C378",
+		}},
+		[]state.LogLine{{
+			Classification: pganalyze_collector.LogLineInformation_CHECKPOINT_COMPLETE,
+			Details: map[string]interface{}{
+				"bufs_written_pct": 0, "write_secs": 0.302, "sync_secs": 0.015,
+				"total_secs": 0.353, "longest_secs": 0.015, "average_secs": 0.008,
+				"bufs_written": 3, "segs_added": 0, "segs_removed": 0, "segs_recycled": 0,
+				"sync_rels": 2, "distance_kb": 22, "estimate_kb": 832327,
+				"lsn": "1/D72C34D0", "redo_lsn": "1/0D72C378", "slru_buffers": 0,
+			},
+			ReviewedForSecrets: true,
+		}, {
+			Classification: pganalyze_collector.LogLineInformation_CHECKPOINT_COMPLETE,
+			Details: map[string]interface{}{
+				"bufs_written_pct": 0, "write_secs": 0.302, "sync_secs": 0.015,
+				"total_secs": 0.353, "longest_secs": 0.015, "average_secs": 0.008,
+				"bufs_written": 3, "segs_added": 0, "segs_removed": 0, "segs_recycled": 0,
+				"sync_rels": 2, "distance_kb": 22, "estimate_kb": 832327,
+				"lsn": "1/D72C34D0", "redo_lsn": "1/0D72C378", "slru_buffers": 0,
+			},
+			ReviewedForSecrets: true,
+		}, {
+			Classification: pganalyze_collector.LogLineInformation_RESTARTPOINT_COMPLETE,
+			Details: map[string]interface{}{
+				"bufs_written_pct": 0, "write_secs": 0.302, "sync_secs": 0.015,
+				"total_secs": 0.353, "longest_secs": 0.015, "average_secs": 0.008,
+				"bufs_written": 3, "segs_added": 0, "segs_removed": 0, "segs_recycled": 0,
+				"sync_rels": 2, "distance_kb": 22, "estimate_kb": 832327,
+				"lsn": "1/D72C34D0", "redo_lsn": "1/0D72C378", "slru_buffers": 0,
 			},
 			ReviewedForSecrets: true,
 		}},
@@ -1039,6 +1132,43 @@ var tests = []testpair{
 				ByteEnd: 24,
 				Kind:    state.StatementTextLogSecret,
 			}},
+		}},
+		nil,
+	},
+	{ // 19+ adds the lock that was waited for as context
+		[]state.LogLine{{
+			Content:  "canceling statement due to lock timeout",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{1},
+		}, {
+			Content:  "waiting for ShareLock on virtual transaction 3/1234\n",
+			LogLevel: pganalyze_collector.LogLineInformation_CONTEXT,
+		}, {
+			Content:  "canceling statement due to lock timeout",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{2},
+		}, {
+			Content:  "waiting for AccessShareLock on pg_database.datfrozenxid of database 5\n",
+			LogLevel: pganalyze_collector.LogLineInformation_CONTEXT,
+		}},
+		[]state.LogLine{{
+			Classification:     pganalyze_collector.LogLineInformation_LOCK_TIMEOUT,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_CONTEXT,
+			ParentUUID:         uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			Classification:     pganalyze_collector.LogLineInformation_LOCK_TIMEOUT,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{2},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_CONTEXT,
+			ParentUUID:         uuid.UUID{2},
+			ReviewedForSecrets: true,
 		}},
 		nil,
 	},
@@ -2348,6 +2478,95 @@ index scan needed: 1 pages from table (100.00% of total) had 60 dead item identi
 		nil,
 	}, {
 		[]state.LogLine{{
+			Content: `automatic analyze of table "mydb.myschema.mytable"
+	delay time: 24.769 ms
+	I/O timings: read: 9066.817 ms, write: 0.000 ms
+	avg read rate: 26.022 MB/s, avg write rate: 0.000 MB/s
+	buffer usage: 60364 hits, 33998 reads, 0 dirtied
+	WAL usage: 0 records, 0 full page images, 0 bytes, 0 full page image bytes, 0 buffers full
+	system usage: CPU: user: 1.14 s, system: 0.41 s, elapsed: 10.20 s`,
+			LogLevel: pganalyze_collector.LogLineInformation_LOG,
+		}},
+		[]state.LogLine{{
+			Classification: pganalyze_collector.LogLineInformation_AUTOANALYZE_COMPLETED,
+			LogLevel:       pganalyze_collector.LogLineInformation_LOG,
+			Database:       "mydb",
+			SchemaName:     "myschema",
+			RelationName:   "mytable",
+			Details: map[string]interface{}{
+				"blk_read_time":      9066.817,
+				"blk_write_time":     0.000,
+				"read_rate_mb":       26.022,
+				"write_rate_mb":      0.000,
+				"analyze_page_hit":   60364,
+				"analyze_page_miss":  33998,
+				"analyze_page_dirty": 0,
+				"rusage_user":        1.14,
+				"rusage_kernel":      0.41,
+				"elapsed_secs":       10.20,
+			},
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	}, {
+		[]state.LogLine{{
+			Content: `automatic vacuum of table "mydb.myschema.mytable": index scans: 1
+	pages: 0 removed, 100 remain, 100 scanned (100.00% of total), 0 eagerly scanned
+	tuples: 0 removed, 1000 remain, 0 are dead but not yet removable
+	index scan needed: 5 pages from table (5.00% of total) had 20 dead item identifiers removed
+	parallel workers: index vacuum: 2 planned, 2 launched in total
+	parallel workers: index cleanup: 2 planned, 1 launched
+	index "mytable_pkey": pages: 10 in total, 0 newly deleted, 0 currently deleted, 0 reusable
+	avg read rate: 1.000 MB/s, avg write rate: 0.000 MB/s
+	buffer usage: 200 hits, 100 reads, 0 dirtied
+	WAL usage: 0 records, 0 full page images, 0 bytes, 0 full page image bytes, 0 buffers full
+	memory usage: dead item storage 0.01 MB accumulated across 1 reset (limit 64.00 MB each)
+	system usage: CPU: user: 0.10 s, system: 0.05 s, elapsed: 1.00 s`,
+			LogLevel: pganalyze_collector.LogLineInformation_LOG,
+		}},
+		[]state.LogLine{{
+			Classification: pganalyze_collector.LogLineInformation_AUTOVACUUM_COMPLETED,
+			LogLevel:       pganalyze_collector.LogLineInformation_LOG,
+			Database:       "mydb",
+			SchemaName:     "myschema",
+			RelationName:   "mytable",
+			Details: map[string]interface{}{
+				"aggressive":               false,
+				"anti_wraparound":          false,
+				"num_index_scans":          1,
+				"pages_removed":            0,
+				"rel_pages":                100,
+				"scanned_pages":            100,
+				"scanned_pages_percent":    100,
+				"eagerly_scanned_pages":    0,
+				"tuples_deleted":           0,
+				"new_rel_tuples":           1000,
+				"new_dead_tuples":          0,
+				"lpdead_index_scan":        "needed",
+				"lpdead_item_pages":        5,
+				"lpdead_item_page_percent": 5,
+				"lpdead_items":             20,
+				"index_vacuums": map[string]map[string]int64{
+					"mytable_pkey": {"num_pages": 10, "pages_newly_deleted": 0, "pages_deleted": 0, "pages_free": 0},
+				},
+				"read_rate_mb":      1.000,
+				"write_rate_mb":     0.000,
+				"vacuum_page_hit":   200,
+				"vacuum_page_miss":  100,
+				"vacuum_page_dirty": 0,
+				"wal_records":       0,
+				"wal_fpi":           0,
+				"wal_bytes":         0,
+				"wal_buffers_full":  0,
+				"rusage_user":       0.10,
+				"rusage_kernel":     0.05,
+				"elapsed_secs":      1.00,
+			},
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	}, {
+		[]state.LogLine{{
 			Content:  "skipping vacuum of \"mytable\" --- lock not available",
 			LogLevel: pganalyze_collector.LogLineInformation_LOG,
 			UUID:     uuid.UUID{1},
@@ -2984,6 +3203,62 @@ index scan needed: 1 pages from table (100.00% of total) had 60 dead item identi
 		[]state.LogLine{{
 			Classification:     pganalyze_collector.LogLineInformation_STANDBY_STOPPED_STREAMING,
 			LogLevel:           pganalyze_collector.LogLineInformation_FATAL,
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	}, {
+		[]state.LogLine{{
+			Content:  "canceling statement due to conflict with recovery",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{1},
+		}, {
+			Content:  "User was holding a relation lock for too long.",
+			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
+		}, {
+			Content:  "canceling statement due to conflict with recovery",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{2},
+		}, {
+			Content:  "User was holding shared buffer pin for too long.",
+			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
+		}},
+		[]state.LogLine{{
+			Classification:     pganalyze_collector.LogLineInformation_STANDBY_STATEMENT_CANCELED,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_DETAIL,
+			ParentUUID:         uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			Classification:     pganalyze_collector.LogLineInformation_STANDBY_STATEMENT_CANCELED,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{2},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_DETAIL,
+			ParentUUID:         uuid.UUID{2},
+			ReviewedForSecrets: true,
+		}},
+		nil,
+	}, { // 19+ separates the startup deadlock from the buffer pin deadlock
+		[]state.LogLine{{
+			Content:  "canceling statement due to conflict with recovery",
+			LogLevel: pganalyze_collector.LogLineInformation_ERROR,
+			UUID:     uuid.UUID{1},
+		}, {
+			Content:  "User transaction caused deadlock with recovery.",
+			LogLevel: pganalyze_collector.LogLineInformation_DETAIL,
+		}},
+		[]state.LogLine{{
+			Classification:     pganalyze_collector.LogLineInformation_STANDBY_STATEMENT_CANCELED,
+			LogLevel:           pganalyze_collector.LogLineInformation_ERROR,
+			UUID:               uuid.UUID{1},
+			ReviewedForSecrets: true,
+		}, {
+			LogLevel:           pganalyze_collector.LogLineInformation_DETAIL,
+			ParentUUID:         uuid.UUID{1},
 			ReviewedForSecrets: true,
 		}},
 		nil,

@@ -109,6 +109,8 @@ var autoVacuum = analyzeGroup{
 			`(?:frozen: (?P<frozen_pages>\d+) pages from table \((?P<frozen_pages_pct>[\d.]+)% of total\) had (?P<frozen_tuples>\d+) tuples frozen)?,?\s*` + // Postgres 16+
 			`(?:visibility map: (?P<vm_all_visible>\d+) pages set all-visible, (?P<vm_all_frozen>\d+) pages set all-frozen \((?P<vm_all_visible_prev>\d+) were all-visible\))?\s*` + // Postgres 18+
 			`(?:index scan (?P<idxscan_status>not needed|needed|bypassed|bypassed by failsafe): (?P<idxscan_pages>\d+) pages from table \((?P<idxscan_pages_pct>[\d.]+)% of total\) (?:have|had) (?P<idxscan_dead>\d+) dead item identifiers(?: removed)?)?,?\s*` + // Postgres 14+
+			`(?:parallel workers: index vacuum: \d+ planned, \d+ launched in total)?\s*` + // Postgres 19+
+			`(?:parallel workers: index cleanup: \d+ planned, \d+ launched)?\s*` + // Postgres 19+
 			`(?:max_dead_tuples:(?P<max_dead_tuples>\d+),\s*)?` + // AlloyDB
 			`(?P<idx_details>(?:index ".+?": pages: \d+ in total, \d+ newly deleted, \d+ currently deleted, \d+ reusable,?\s*)*)?` + // Postgres 14+
 			`(?:delay time: [\d.]+ ms)?,?\s*` + // Postgres 18+ (track_cost_delay_timing)
@@ -116,8 +118,9 @@ var autoVacuum = analyzeGroup{
 			`(?:avg read rate: (?P<io_read_rate>[\d.]+) MB/s, avg write rate: (?P<io_write_rate>[\d.]+) MB/s)?,?\s*` + // Postgres 14+
 			`buffer usage: (?P<buffer_hits>\d+) hits, (?P<buffer_misses>\d+) (?:misses|reads), (?P<buffers_dirtied>\d+) dirtied,?\s*` +
 			`(?:avg read rate: (?P<io_read_rate_13>[\d.]+) MB/s, avg write rate: (?P<io_write_rate_13>[\d.]+) MB/s)?,?\s*` + // Postgres 13 and older
-			`(?:WAL usage: (?P<wal_records>\d+) records, (?P<wal_fpis>\d+) full page images, (?P<wal_bytes>\d+) bytes)?,?\s*` + // Postgres 14+
+			`(?:WAL usage: (?P<wal_records>\d+) records, (?P<wal_fpis>\d+) full page images, (?P<wal_bytes>\d+) bytes(?:, \d+ full page image bytes)?)?,?\s*` + // Postgres 14+ (full page image bytes: Postgres 19+)
 			`(?:(?P<wal_buffers_full>\d+) buffers full)?\s*` + // Postgres 18+
+			`(?:memory usage: dead item storage [\d.]+ MB accumulated across \d+ resets? \(limit [\d.]+ MB each\))?\s*` + // Postgres 19+
 			`system usage: CPU(?:(?: (?P<cpu_s>[\d.]+)s/(?P<cpu_u>[\d.]+)u sec elapsed (?P<cpu_tot>[\d.]+) sec)|(?:: user: (?P<cpu_user>[\d.]+) s, system: (?P<cpu_system>[\d.]+) s, elapsed: (?P<cpu_elapsed>[\d.]+) s))\s*` +
 			`(?:prefetch hit: (?P<alloy_prefetch_hit>\d+) prefetch io: (?P<alloy_prefetch_io>\d+) second prefetch hit: (?P<alloy_second_prefetch_hit>\d+) second prefetch io: (?P<alloy_second_prefetch_io>\d+))?`),
 		secrets: []state.LogSecretKind{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -132,7 +135,7 @@ var autoAnalyze = analyzeGroup{
 			`(?:I/O timings: read: ([\d.]+) ms, write: ([\d.]+) ms)?\s*` + // Postgres 14+
 			`(?:avg read rate: ([\d.]+) MB/s, avg write rate: ([\d.]+) MB/s)?\s*` + // Postgres 14+
 			`(?:buffer usage: (\d+) hits, (\d+) (?:misses|reads), (\d+) dirtied)?\s*` + // Postgres 14+
-			`(?:WAL usage: \d+ records, \d+ full page images, \d+ bytes(?:, \d+ buffers full)?)?\s*` + // Postgres 18+
+			`(?:WAL usage: \d+ records, \d+ full page images, \d+ bytes(?:, \d+ full page image bytes)?(?:, \d+ buffers full)?)?\s*` + // Postgres 18+ (full page image bytes: Postgres 19+)
 			`system usage: CPU(?:(?: ([\d.]+)s/([\d.]+)u sec elapsed ([\d.]+) sec)|(?:: user: ([\d.]+) s, system: ([\d.]+) s, elapsed: ([\d.]+) s))`),
 		secrets: []state.LogSecretKind{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	},
@@ -146,7 +149,7 @@ var checkpointStarting = analyzeGroup{
 }
 var checkpointComplete = analyzeGroup{
 	primary: match{
-		regexp: regexp.MustCompile(`^(checkpoint|restartpoint) complete: wrote (\d+) buffers \(([\d\.]+)%\)` +
+		regexp: regexp.MustCompile(`^(checkpoint|restartpoint) complete:(?:(?: [a-z-]+)*:)? wrote (\d+) buffers \(([\d\.]+)%\)` +
 			`(?:, wrote (\d+) SLRU buffers)?; ` + // Postgres 18+
 			`(\d+) (?:transaction log|WAL) file\(s\) added, (\d+) removed, (\d+) recycled; ` +
 			`write=([\d\.]+) s, sync=([\d\.]+) s, total=([\d\.]+) s; ` +
@@ -192,15 +195,15 @@ var connectionAuthorized = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
 	primary: match{
 		prefixes: []string{"connection authorized: "},
-		regexp:   regexp.MustCompile(`^connection authorized: user=\w+( database=\w+)?( application_name=.+)?( SSL enabled \(protocol=([\w.]+), cipher=[\w-]+, compression=\w+\))?`),
-		secrets:  []state.LogSecretKind{0, 0, 0, 0},
+		regexp:   regexp.MustCompile(`^connection authorized: user=\S+( database=\S+)?(?:( application_name=.+?)?( SSL enabled \(protocol=([\w.]+), cipher=[\w-]+(?:, bits=\d+)?(?:, compression=\w+)?\))|( application_name=.+)?)`),
+		secrets:  []state.LogSecretKind{0, 0, 0, 0, 0},
 	},
 }
 var connectionAuthenticated = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHENTICATED,
 	primary: match{
 		prefixes: []string{"connection authenticated: "},
-		regexp:   regexp.MustCompile(`^connection authenticated: (?:user|identity)="\w+" method=\w+ \(\w+:\d+\)`),
+		regexp:   regexp.MustCompile(`^connection authenticated: (?:user|identity)=".+?" method=[\w-]+ \(.+?:\d+\)`),
 		secrets:  []state.LogSecretKind{},
 	},
 }
@@ -278,11 +281,17 @@ var connectionLostSocketError = analyzeGroup{
 		secrets:  []state.LogSecretKind{0},
 	},
 }
+var signalSenderDetail = match{
+	prefixes: []string{"Signal sent by PID "},
+	regexp:   regexp.MustCompile(`^Signal sent by PID \d+, UID \d+\.`), // Postgres 19+
+	secrets:  []state.LogSecretKind{},
+}
 var connectionTerminated = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_CONNECTION_TERMINATED,
 	primary: match{
 		prefixes: []string{"terminating connection due to administrator command"},
 	},
+	detail: signalSenderDetail,
 }
 var outOfConnections = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_OUT_OF_CONNECTIONS,
@@ -455,6 +464,7 @@ var autovacuumLauncherShuttingDown = analyzeGroup{
 	primary: match{
 		prefixes: []string{"autovacuum launcher shutting down", "terminating autovacuum process due to administrator command"},
 	},
+	detail: signalSenderDetail,
 }
 var serverCrashed = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_SERVER_CRASHED,
@@ -678,6 +688,7 @@ var standbyStoppedStreaming = analyzeGroup{
 	primary: match{
 		prefixes: []string{"terminating walreceiver process due to administrator command"},
 	},
+	detail: signalSenderDetail,
 }
 var standbyConsistentRecoveryState = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_STANDBY_CONSISTENT_RECOVERY_STATE,
@@ -693,7 +704,15 @@ var standbyStatementCanceled = analyzeGroup{
 		prefixes: []string{"canceling statement due to conflict with recovery"},
 	},
 	detail: match{
-		prefixes: []string{"User query might have needed to see row versions that must be removed."},
+		prefixes: []string{
+			"User query might have needed to see row versions that must be removed.",
+			"User was holding shared buffer pin for too long.",
+			"User was holding a relation lock for too long.",
+			"User was or might have been using tablespace that must be dropped.",
+			"User was using a logical replication slot that must be invalidated.",
+			"User transaction caused deadlock with recovery.",        // Postgres 19+
+			"User transaction caused buffer deadlock with recovery.", // Postgres 19+
+		},
 	},
 }
 var regexpInvalidTimeline = analyzeGroup{
@@ -1567,6 +1586,11 @@ var otherContextPatterns = []match{
 		secrets:  []state.LogSecretKind{0, state.TableDataLogSecret},
 	},
 	{
+		prefixes: []string{"waiting for "},
+		regexp:   regexp.MustCompile(`^waiting for \w+ on [\w ()\[\],./]+`), // Postgres 19+
+		secrets:  []state.LogSecretKind{},
+	},
+	{
 		prefixes: []string{"portal \"", "unnamed portal "},
 		regexp:   regexp.MustCompile(`(?:(?:unnamed portal|portal \"(.+)\") with parameters: |, )\$\d+ = (?:(NULL)|'((?:[^']|'')*)')`),
 		secrets:  []state.LogSecretKind{0, state.StatementParameterLogSecret, state.StatementParameterLogSecret},
@@ -1756,7 +1780,7 @@ func classifyAndSetDetails(logLine state.LogLine, statementLine state.LogLine, d
 	if matchesPrefix(logLine, connectionAuthorized.primary.prefixes) {
 		logLine.Classification = connectionAuthorized.classification
 		logLine, parts = matchLogLine(logLine, connectionAuthorized.primary)
-		if len(parts) == 5 && parts[4] != "" {
+		if len(parts) == 6 && parts[4] != "" {
 			logLine.Details = map[string]interface{}{"ssl_protocol": parts[4]}
 		}
 		contextLine = matchOtherContextLogLine(contextLine)
