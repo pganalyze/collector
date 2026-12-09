@@ -391,6 +391,11 @@ var tests = []testpair{
 		}, {
 			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
 			ReviewedForSecrets: true,
+			SecretMarkers: []state.LogSecretMarker{{
+				ByteStart: 48,
+				ByteEnd:   143,
+				Kind:      state.UnidentifiedLogSecret,
+			}},
 		}, {
 			Classification:     pganalyze_collector.LogLineInformation_CONNECTION_AUTHENTICATED,
 			ReviewedForSecrets: true,

@@ -195,8 +195,8 @@ var connectionAuthorized = analyzeGroup{
 	classification: pganalyze_collector.LogLineInformation_CONNECTION_AUTHORIZED,
 	primary: match{
 		prefixes: []string{"connection authorized: "},
-		regexp:   regexp.MustCompile(`^connection authorized: user=\S+( database=\S+)?( application_name=.+?)?( SSL enabled \(protocol=([\w.]+), cipher=[\w-]+(?:, bits=\d+)?(?:, compression=\w+)?\))?(?s:\s.*)?$`),
-		secrets:  []state.LogSecretKind{0, 0, 0, 0},
+		regexp:   regexp.MustCompile(`^connection authorized: user=\S+( database=\S+)?(?:( application_name=.+?)?( SSL enabled \(protocol=([\w.]+), cipher=[\w-]+(?:, bits=\d+)?(?:, compression=\w+)?\))|( application_name=.+)?)`),
+		secrets:  []state.LogSecretKind{0, 0, 0, 0, 0},
 	},
 }
 var connectionAuthenticated = analyzeGroup{
@@ -1780,7 +1780,7 @@ func classifyAndSetDetails(logLine state.LogLine, statementLine state.LogLine, d
 	if matchesPrefix(logLine, connectionAuthorized.primary.prefixes) {
 		logLine.Classification = connectionAuthorized.classification
 		logLine, parts = matchLogLine(logLine, connectionAuthorized.primary)
-		if len(parts) == 5 && parts[4] != "" {
+		if len(parts) == 6 && parts[4] != "" {
 			logLine.Details = map[string]interface{}{"ssl_protocol": parts[4]}
 		}
 		contextLine = matchOtherContextLogLine(contextLine)
