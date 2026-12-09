@@ -18,13 +18,10 @@ import (
 	"google.golang.org/protobuf/reflect/protorange"
 )
 
-func SetupSnapshotUploadForAllServers(ctx context.Context, servers []*state.Server, opts state.CollectionOpts, logger *util.Logger) {
-	if opts.ForceEmptyGrant {
-		return
-	}
-	for _, server := range servers {
-		go snapshotUploadForServer(ctx, server, logger.WithPrefixAndRememberErrors(server.Config.SectionName), opts)
-	}
+// StartSnapshotUpload starts uploading the snapshots queued on the server's
+// upload channels, until ctx is canceled.
+func StartSnapshotUpload(ctx context.Context, server *state.Server, opts state.CollectionOpts, logger *util.Logger) {
+	go snapshotUploadForServer(ctx, server, logger.WithPrefixAndRememberErrors(server.Config.SectionName), opts)
 }
 
 // Maximum time a legacy HTTP snapshot upload may take before it is abandoned,
