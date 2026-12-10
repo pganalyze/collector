@@ -16,7 +16,7 @@ const relationSQLdefaultSystemCatalogFilter = "n.nspname NOT IN ('pg_catalog', '
 const relationSQLEPASSystemCatalogFilter = "n.nspname NOT IN ('pg_catalog', 'pg_toast', 'information_schema', 'sys') AND n.nspparent <> 'sys'::regnamespace"
 
 const relationsSQL string = `
-	 WITH locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation'),
+	 WITH /* pganalyze-collector */ locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation'),
  partition_children AS (SELECT inhparent, array_agg(inhrelid) AS relids FROM pg_catalog.pg_inherits JOIN pg_catalog.pg_partitioned_table ON (partrelid = inhparent) GROUP BY 1)
  SELECT c.oid,
 				n.nspname AS schema_name,
@@ -48,7 +48,7 @@ const relationsSQL string = `
 				AND ($1 = '' OR (n.nspname || '.' || c.relname) !~* $1)`
 
 const columnsSQL string = `
-	 WITH locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation')
+	 WITH /* pganalyze-collector */ locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation')
  SELECT c.oid,
 				a.attname AS name,
 				pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
@@ -84,7 +84,7 @@ const columnsSQL string = `
    FROM locked_relids`
 
 const indicesSQL string = `
-	WITH locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation'),
+	WITH /* pganalyze-collector */ locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation'),
 inheritance_children AS (SELECT inhparent, array_agg(inhrelid) AS relids FROM pg_catalog.pg_inherits GROUP BY 1)
 SELECT c.oid,
 			 c2.oid,
@@ -131,7 +131,7 @@ SELECT c.oid,
 `
 
 const constraintsSQL string = `
-	WITH locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation')
+	WITH /* pganalyze-collector */ locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation')
 SELECT c.oid,
 			 conname,
 			 contype,
@@ -168,7 +168,7 @@ SELECT relid,
 `
 
 const viewDefinitionSQL string = `
-	WITH locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation')
+	WITH /* pganalyze-collector */ locked_relids AS (SELECT DISTINCT relation relid FROM pg_catalog.pg_locks WHERE mode = 'AccessExclusiveLock' AND relation IS NOT NULL AND locktype = 'relation')
 SELECT c.oid,
 			 pg_catalog.pg_get_viewdef(c.oid) AS view_definition,
 			 false AS exclusively_locked
@@ -198,7 +198,7 @@ func GetRelations(ctx context.Context, c *Collection, db *sql.DB, currentDatabas
 	}
 
 	// Relations
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(relationsSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(relationsSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		err = fmt.Errorf("Relations/Query: %s", err)
 		return nil, err
@@ -243,7 +243,7 @@ func GetRelations(ctx context.Context, c *Collection, db *sql.DB, currentDatabas
 	}
 
 	// Columns
-	rows, err = db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(columnsSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
+	rows, err = db.QueryContext(ctx, fmt.Sprintf(columnsSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		err = fmt.Errorf("Columns/Query: %s", err)
 		return nil, err
@@ -282,7 +282,7 @@ func GetRelations(ctx context.Context, c *Collection, db *sql.DB, currentDatabas
 	}
 
 	// Indices
-	rows, err = db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(indicesSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
+	rows, err = db.QueryContext(ctx, fmt.Sprintf(indicesSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		err = fmt.Errorf("Indices/Query: %s", err)
 		return nil, err
@@ -334,7 +334,7 @@ func GetRelations(ctx context.Context, c *Collection, db *sql.DB, currentDatabas
 	}
 
 	// Constraints
-	rows, err = db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(constraintsSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
+	rows, err = db.QueryContext(ctx, fmt.Sprintf(constraintsSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		err = fmt.Errorf("Constraints/Query: %s", err)
 		return nil, err
@@ -398,7 +398,7 @@ func GetRelations(ctx context.Context, c *Collection, db *sql.DB, currentDatabas
 	}
 
 	// View definitions
-	rows, err = db.QueryContext(ctx, QueryMarkerSQL+fmt.Sprintf(viewDefinitionSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
+	rows, err = db.QueryContext(ctx, fmt.Sprintf(viewDefinitionSQL, systemCatalogFilter), c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		err = fmt.Errorf("Views/Prepare: %s", err)
 		return nil, err

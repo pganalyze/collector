@@ -268,3 +268,11 @@ enum value can still be used.
 
 1. Add a `(moved to NEWTYPE in PG1X)` comment to `protobuf/compact_activity_snapshot.proto`
 2. No changes to `protobuf/mappings/wait_event.json`
+
+### Writing collector queries
+
+Every query the collector runs carries `/* pganalyze-collector */` right after
+its first keyword, e.g. `SELECT /* pganalyze-collector */ ...`. pganalyze uses it
+to tell the collector's own queries apart from the application's. It must not go
+first, since Postgres 18 drops a leading comment from `pg_stat_statements`, or
+last, since `pg_stat_activity` truncates long query text.

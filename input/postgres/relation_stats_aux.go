@@ -9,7 +9,7 @@ import (
 )
 
 const citusRelationSizeSQL = `
-SELECT logicalrelid::oid,
+SELECT /* pganalyze-collector */ logicalrelid::oid,
 			 CASE
 			   WHEN coalesce(current_setting('citus.shard_replication_factor')::integer, 1) = 1
 				 THEN pg_catalog.citus_table_size(logicalrelid)
@@ -30,7 +30,7 @@ func handleRelationStatsAux(ctx context.Context, c *Collection, db *sql.DB, relS
 		return relStats, nil
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+citusRelationSizeSQL, c.Config.IgnoreSchemaRegexp)
+	rows, err := db.QueryContext(ctx, citusRelationSizeSQL, c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		return relStats, fmt.Errorf("RelationStatsExt/Query: %s", err)
 	}
@@ -58,7 +58,7 @@ func handleRelationStatsAux(ctx context.Context, c *Collection, db *sql.DB, relS
 }
 
 const citusIndexSizeSQL = `
-WITH dist_idx_shard_stats_raw AS (
+WITH /* pganalyze-collector */ dist_idx_shard_stats_raw AS (
 	SELECT
 		dp.logicalrelid::regclass,
 		(pg_catalog.run_command_on_shards(logicalrelid::regclass::text, $$
@@ -114,7 +114,7 @@ func handleIndexStatsAux(ctx context.Context, c *Collection, db *sql.DB, idxStat
 		return idxStats, nil
 	}
 
-	rows, err := db.QueryContext(ctx, QueryMarkerSQL+citusIndexSizeSQL, c.Config.IgnoreSchemaRegexp)
+	rows, err := db.QueryContext(ctx, citusIndexSizeSQL, c.Config.IgnoreSchemaRegexp)
 	if err != nil {
 		return idxStats, fmt.Errorf("IndexStatsExt/Query: %s", err)
 	}
