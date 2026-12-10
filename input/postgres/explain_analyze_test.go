@@ -344,7 +344,7 @@ func TestExplainAnalyzeForQueryRunCanceled(t *testing.T) {
 	}
 	defer monitor.Close()
 
-	marker := "/* pganalyze-query-run:cancel-test */ "
+	marker := "/* pganalyze-query-run:cancel-test */"
 	countActive := func() int {
 		var active int
 		err := monitor.QueryRow("SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE $1 AND pid <> pg_backend_pid()", "%"+marker+"%").Scan(&active)

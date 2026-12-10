@@ -206,7 +206,7 @@ func runQueryOnDatabase(ctx context.Context, server *state.Server, collectionOpt
 	}
 
 	// We don't include the query marker so query runs are reported separately in pganalyze
-	marker := fmt.Sprintf("/* pganalyze:no-alert,pganalyze-query-run:%d */ ", query.Id)
+	marker := fmt.Sprintf("/* pganalyze:no-alert,pganalyze-query-run:%d */", query.Id)
 
 	return postgres.RunExplainAnalyzeForQueryRun(ctx, db, query.QueryText, query.QueryParameters, query.QueryParameterTypes, marker)
 }
