@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/pganalyze/collector/input/system/azure"
+	"github.com/pganalyze/collector/input/system/google_cloudsql"
 	"github.com/pganalyze/collector/input/system/planetscale"
 	"github.com/pganalyze/collector/input/system/tembo"
 
@@ -46,8 +47,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 	if config.SystemType == "amazon_rds" {
 		system = rds.GetSystemState(ctx, server, logger)
 	} else if config.SystemType == "google_cloudsql" {
-		system.Info.Type = state.GoogleCloudSQLSystem
-		server.SelfTest.MarkCollectionAspectNotAvailable(state.CollectionAspectSystemStats, "not available on this platform")
+		system = google_cloudsql.GetSystemState(ctx, server, logger)
 	} else if config.SystemType == "azure_database" {
 		system = azure.GetSystemState(ctx, server, logger)
 	} else if config.SystemType == "heroku" {
