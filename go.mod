@@ -3,6 +3,7 @@
 module github.com/pganalyze/collector
 
 require (
+	cloud.google.com/go/alloydb v1.15.2
 	cloud.google.com/go/alloydbconn v1.15.2
 	cloud.google.com/go/cloudsqlconn v1.17.0
 	cloud.google.com/go/pubsub/v2 v2.0.0
@@ -59,7 +60,6 @@ require (
 
 require (
 	cloud.google.com/go v0.123.0 // indirect
-	cloud.google.com/go/alloydb v1.15.2 // indirect
 	cloud.google.com/go/auth v0.18.2 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
