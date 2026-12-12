@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,7 +31,9 @@ import (
 const LogStreamingInterval time.Duration = 10 * time.Second
 
 // SetupLogCollection - Starts streaming or scheduled downloads for logs of the specified servers
-func SetupLogCollection(ctx context.Context, wg *sync.WaitGroup, serverSet *state.ServerSet, opts state.CollectionOpts, logger *util.Logger, hasAnyHeroku bool, hasAnyGoogleCloudSQL bool, hasAnyAzureDatabase bool, hasAnyTembo bool) {
+//
+// The cluster templates stand in for cluster members that are added later.
+func SetupLogCollection(ctx context.Context, wg *sync.WaitGroup, serverSet *state.ServerSet, clusterTemplates []config.ServerConfig, opts state.CollectionOpts, logger *util.Logger, hasAnyHeroku bool, hasAnyGoogleCloudSQL bool, hasAnyAzureDatabase bool, hasAnyTembo bool) {
 	var hasAnyLogDownloads bool
 	var hasAnyLogTails bool
 
@@ -42,6 +45,11 @@ func SetupLogCollection(ctx context.Context, wg *sync.WaitGroup, serverSet *stat
 		if server.Config.LogLocation != "" || server.Config.LogDockerTail != "" || server.Config.LogSyslogServer != "" || server.Config.LogOtelServer != "" {
 			hasAnyLogTails = true
 		} else if server.Config.SupportsLogDownload() {
+			hasAnyLogDownloads = true
+		}
+	}
+	for _, template := range clusterTemplates {
+		if !template.DisableLogs && template.SupportsLogDownload() {
 			hasAnyLogDownloads = true
 		}
 	}
@@ -70,18 +78,22 @@ func SetupLogCollection(ctx context.Context, wg *sync.WaitGroup, serverSet *stat
 	}
 
 	if hasAnyLogDownloads {
-		setupLogDownloadForAllServers(ctx, wg, opts, logger, serverSet)
+		setupLogDownloadForAllServers(ctx, wg, opts, logger, serverSet, clusterTemplates)
 	}
 }
 
-func setupLogDownloadForAllServers(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, serverSet *state.ServerSet) {
+func setupLogDownloadForAllServers(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, serverSet *state.ServerSet, clusterTemplates []config.ServerConfig) {
 	// The log download interval is configurable per server, so group servers by
 	// their interval to keep one goroutine per distinct interval (instead of one
 	// per server)
-	intervals := make(map[time.Duration]bool)
+	configs := slices.Clone(clusterTemplates)
 	for _, server := range serverSet.Current() {
-		if server.Config.SupportsLogDownload() {
-			intervals[server.Config.LogDownloadIntervalDuration()] = true
+		configs = append(configs, server.Config)
+	}
+	intervals := make(map[time.Duration]bool)
+	for _, config := range configs {
+		if config.SupportsLogDownload() {
+			intervals[config.LogDownloadIntervalDuration()] = true
 		}
 	}
 
@@ -212,8 +224,9 @@ func setupLogStreamer(ctx context.Context, wg *sync.WaitGroup, opts state.Collec
 
 					server := serverSet.Find(identifier)
 					if server == nil {
-						// This should never happen, but in case it does, avoid memory leaks for data that can never be sent
-						logger.PrintError("ERROR: Could not locate server entry for identifier \"%s\", discarding log lines", identifier)
+						// The server was removed after these lines were received. Drop
+						// them, since they can never be sent.
+						logger.PrintVerbose("Discarding log lines for server \"%s\" that is no longer monitored", identifier)
 						delete(logLinesByServer, identifier)
 						continue
 					}
