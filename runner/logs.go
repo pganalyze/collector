@@ -30,10 +30,11 @@ import (
 const LogStreamingInterval time.Duration = 10 * time.Second
 
 // SetupLogCollection - Starts streaming or scheduled downloads for logs of the specified servers
-func SetupLogCollection(ctx context.Context, wg *sync.WaitGroup, servers []*state.Server, opts state.CollectionOpts, logger *util.Logger, hasAnyHeroku bool, hasAnyGoogleCloudSQL bool, hasAnyAzureDatabase bool, hasAnyTembo bool) {
+func SetupLogCollection(ctx context.Context, wg *sync.WaitGroup, serverSet *state.ServerSet, opts state.CollectionOpts, logger *util.Logger, hasAnyHeroku bool, hasAnyGoogleCloudSQL bool, hasAnyAzureDatabase bool, hasAnyTembo bool) {
 	var hasAnyLogDownloads bool
 	var hasAnyLogTails bool
 
+	servers := serverSet.Current()
 	for _, server := range servers {
 		if server.Config.DisableLogs || server.Pause.Load() {
 			continue
@@ -47,7 +48,7 @@ func SetupLogCollection(ctx context.Context, wg *sync.WaitGroup, servers []*stat
 
 	var parsedLogStream chan state.ParsedLogStreamItem
 	if hasAnyLogTails || hasAnyHeroku || hasAnyGoogleCloudSQL || hasAnyAzureDatabase || hasAnyTembo {
-		parsedLogStream = setupLogStreamer(ctx, wg, opts, logger, servers, nil, stream.LogTestNone)
+		parsedLogStream = setupLogStreamer(ctx, wg, opts, logger, serverSet, nil, stream.LogTestNone)
 	}
 	if hasAnyLogTails {
 		selfhosted.SetupLogTails(ctx, wg, opts, logger, servers, parsedLogStream)
@@ -59,40 +60,49 @@ func SetupLogCollection(ctx context.Context, wg *sync.WaitGroup, servers []*stat
 		}
 	}
 	if hasAnyGoogleCloudSQL {
-		google_cloudsql.SetupLogSubscriber(ctx, wg, opts, logger, servers, parsedLogStream)
+		google_cloudsql.SetupLogSubscriber(ctx, wg, opts, logger, serverSet, parsedLogStream)
 	}
 	if hasAnyAzureDatabase {
-		azure.SetupLogSubscriber(ctx, wg, opts, logger, servers, parsedLogStream)
+		azure.SetupLogSubscriber(ctx, wg, opts, logger, serverSet, parsedLogStream)
 	}
 	if hasAnyTembo {
 		tembo.SetupWebsocketHandlerLogs(ctx, wg, logger, servers, opts, parsedLogStream)
 	}
 
 	if hasAnyLogDownloads {
-		setupLogDownloadForAllServers(ctx, wg, opts, logger, servers)
+		setupLogDownloadForAllServers(ctx, wg, opts, logger, serverSet)
 	}
 }
 
-func setupLogDownloadForAllServers(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, servers []*state.Server) {
+func setupLogDownloadForAllServers(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, serverSet *state.ServerSet) {
 	// The log download interval is configurable per server, so group servers by
 	// their interval to keep one goroutine per distinct interval (instead of one
 	// per server)
-	serversByInterval := make(map[time.Duration][]*state.Server)
-	for _, server := range servers {
-		if !server.Config.SupportsLogDownload() {
-			continue
+	intervals := make(map[time.Duration]bool)
+	for _, server := range serverSet.Current() {
+		if server.Config.SupportsLogDownload() {
+			intervals[server.Config.LogDownloadIntervalDuration()] = true
 		}
-		interval := server.Config.LogDownloadIntervalDuration()
-		serversByInterval[interval] = append(serversByInterval[interval], server)
 	}
 
-	for interval, intervalServers := range serversByInterval {
-		setupLogDownloadForServerGroup(ctx, wg, opts, logger, intervalServers, interval)
+	for interval := range intervals {
+		setupLogDownloadForServerGroup(ctx, wg, opts, logger, serverSet, interval)
 	}
 }
 
-func setupLogDownloadForServerGroup(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, servers []*state.Server, interval time.Duration) {
-	logger.PrintVerbose("Downloading logs for %d server(s) every %s", len(servers), interval)
+// logDownloadServers returns the servers that download logs at the given interval.
+func logDownloadServers(servers []*state.Server, interval time.Duration) []*state.Server {
+	var result []*state.Server
+	for _, server := range servers {
+		if server.Config.SupportsLogDownload() && server.Config.LogDownloadIntervalDuration() == interval {
+			result = append(result, server)
+		}
+	}
+	return result
+}
+
+func setupLogDownloadForServerGroup(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, serverSet *state.ServerSet, interval time.Duration) {
+	logger.PrintVerbose("Downloading logs for %d server(s) every %s", len(logDownloadServers(serverSet.Current(), interval)), interval)
 
 	wg.Add(1)
 	go func() {
@@ -108,7 +118,7 @@ func setupLogDownloadForServerGroup(ctx context.Context, wg *sync.WaitGroup, opt
 			case <-ticker.C:
 				var innerWg sync.WaitGroup
 
-				for _, server := range servers {
+				for _, server := range logDownloadServers(serverSet.Current(), interval) {
 					grant := server.Grant.Load()
 					if server.Config.DisableLogs || (grant.ValidConfig && !grant.Config.EnableLogs) {
 						continue
@@ -176,16 +186,7 @@ func downloadLogsForServer(ctx context.Context, server *state.Server, opts state
 	return newLogState, true, nil
 }
 
-func findServerByIdentifier(servers []*state.Server, identifier config.ServerIdentifier) *state.Server {
-	for _, s := range servers {
-		if s.Config.Identifier == identifier {
-			return s
-		}
-	}
-	return nil
-}
-
-func setupLogStreamer(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, servers []*state.Server, logTestSucceeded chan<- bool, logTestFunc func(s *state.Server, lf state.LogFile, lt chan<- bool)) chan state.ParsedLogStreamItem {
+func setupLogStreamer(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, serverSet *state.ServerSet, logTestSucceeded chan<- bool, logTestFunc func(s *state.Server, lf state.LogFile, lt chan<- bool)) chan state.ParsedLogStreamItem {
 	parsedLogStream := make(chan state.ParsedLogStreamItem, state.LogStreamBufferLen)
 
 	wg.Add(1)
@@ -209,7 +210,7 @@ func setupLogStreamer(ctx context.Context, wg *sync.WaitGroup, opts state.Collec
 						continue
 					}
 
-					server := findServerByIdentifier(servers, identifier)
+					server := serverSet.Find(identifier)
 					if server == nil {
 						// This should never happen, but in case it does, avoid memory leaks for data that can never be sent
 						logger.PrintError("ERROR: Could not locate server entry for identifier \"%s\", discarding log lines", identifier)
@@ -471,7 +472,7 @@ func testLocalLogTail(ctx context.Context, wg *sync.WaitGroup, server *state.Ser
 	logger.PrintInfo("Testing log collection (local)...")
 
 	logTestSucceeded := make(chan bool, 1)
-	parsedLogStream := setupLogStreamer(ctx, wg, opts, logger, []*state.Server{server}, logTestSucceeded, stream.LogTestCollectorIdentify)
+	parsedLogStream := setupLogStreamer(ctx, wg, opts, logger, state.NewServerSet([]*state.Server{server}), logTestSucceeded, stream.LogTestCollectorIdentify)
 
 	err := selfhosted.SetupLogTailForServer(ctx, wg, opts, logger, server, parsedLogStream)
 	if err != nil {
@@ -516,9 +517,9 @@ func testAzureLogStream(ctx context.Context, wg *sync.WaitGroup, server *state.S
 	logger.PrintInfo("Testing log collection (Azure Database)...")
 
 	logTestSucceeded := make(chan bool, 1)
-	parsedLogStream := setupLogStreamer(ctx, wg, opts, logger, []*state.Server{server}, logTestSucceeded, stream.LogTestAnyEvent)
+	parsedLogStream := setupLogStreamer(ctx, wg, opts, logger, state.NewServerSet([]*state.Server{server}), logTestSucceeded, stream.LogTestAnyEvent)
 
-	err := azure.SetupLogSubscriber(ctx, wg, opts, logger, []*state.Server{server}, parsedLogStream)
+	err := azure.SetupLogSubscriber(ctx, wg, opts, logger, state.NewServerSet([]*state.Server{server}), parsedLogStream)
 	if err != nil {
 		logger.PrintError("ERROR - Could not get logs through Azure Event Hub: %s", err)
 		return false
@@ -546,9 +547,9 @@ func testGoogleCloudsqlLogStream(ctx context.Context, wg *sync.WaitGroup, server
 	logger.PrintInfo("Testing log collection (Google Cloud SQL)...")
 
 	logTestSucceeded := make(chan bool, 1)
-	parsedLogStream := setupLogStreamer(ctx, wg, opts, logger, []*state.Server{server}, logTestSucceeded, stream.LogTestCollectorIdentify)
+	parsedLogStream := setupLogStreamer(ctx, wg, opts, logger, state.NewServerSet([]*state.Server{server}), logTestSucceeded, stream.LogTestCollectorIdentify)
 
-	err := google_cloudsql.SetupLogSubscriber(ctx, wg, opts, logger, []*state.Server{server}, parsedLogStream)
+	err := google_cloudsql.SetupLogSubscriber(ctx, wg, opts, logger, state.NewServerSet([]*state.Server{server}), parsedLogStream)
 	if err != nil {
 		logger.PrintError("ERROR - Could not get logs through Google Cloud Pub/Sub: %s", err)
 		return false
@@ -576,7 +577,7 @@ func testOtelLog(ctx context.Context, wg *sync.WaitGroup, server *state.Server, 
 	logger.PrintInfo("Testing log collection (OpenTelemetry Log receiving)...")
 
 	logTestSucceeded := make(chan bool, 1)
-	parsedLogStream := setupLogStreamer(ctx, wg, opts, logger, []*state.Server{server}, logTestSucceeded, stream.LogTestCollectorIdentify)
+	parsedLogStream := setupLogStreamer(ctx, wg, opts, logger, state.NewServerSet([]*state.Server{server}), logTestSucceeded, stream.LogTestCollectorIdentify)
 
 	selfhosted.SetupOtelHandlerForServers(ctx, wg, opts, logger, []*state.Server{server}, parsedLogStream)
 
