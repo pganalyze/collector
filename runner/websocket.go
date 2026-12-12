@@ -15,28 +15,23 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func SetupWebsocketForAllServers(ctx context.Context, servers []*state.Server, opts state.CollectionOpts, logger *util.Logger) {
-	if opts.ForceEmptyGrant {
-		return
+func setupWebsocket(ctx context.Context, server *state.Server, opts state.CollectionOpts, logger *util.Logger) {
+	prefixedLogger := logger.WithPrefixAndRememberErrors(server.Config.SectionName)
+	if server.Config.APIDisableWebsocket {
+		prefixedLogger.PrintWarning("WebSocket connections disabled by collector setting api_disable_websocket / API_DISABLE_WEBSOCKET, using legacy HTTP compatibility mode. Note that a future collector release will require WebSocket support, and this setting will be removed.")
 	}
-	for _, server := range servers {
-		prefixedLogger := logger.WithPrefixAndRememberErrors(server.Config.SectionName)
-		if server.Config.APIDisableWebsocket {
-			prefixedLogger.PrintWarning("WebSocket connections disabled by collector setting api_disable_websocket / API_DISABLE_WEBSOCKET, using legacy HTTP compatibility mode. Note that a future collector release will require WebSocket support, and this setting will be removed.")
-		}
-		// The socket is always set up (but only connected on demand, see output.EnsureGrant),
-		// so callers can rely on it being present
-		server.WebSocket = util.NewReconnectingSocket(
-			ctx, prefixedLogger,
-			config.CreateWebSocketDialer(server.Config),
-			server.Config.WebSocketUrl,
-			config.APIHeaders(server.Config, opts.TestRun, opts.StartedAt),
-			1*time.Minute, 8*time.Minute,
-		)
+	// The socket is always set up (but only connected on demand, see output.EnsureGrant),
+	// so callers can rely on it being present
+	server.WebSocket = util.NewReconnectingSocket(
+		ctx, prefixedLogger,
+		config.CreateWebSocketDialer(server.Config),
+		server.Config.WebSocketUrl,
+		config.APIHeaders(server.Config, opts.TestRun, opts.StartedAt),
+		1*time.Minute, 8*time.Minute,
+	)
 
-		// Server messages are read in processServerMessages, snapshots are sent via output.SetupSnapshotUploadForAllServers
-		go processServerMessages(ctx, server, prefixedLogger)
-	}
+	// Server messages are read in processServerMessages, snapshots are sent via output.StartSnapshotUpload
+	go processServerMessages(ctx, server, prefixedLogger)
 }
 
 func processServerMessages(ctx context.Context, server *state.Server, logger *util.Logger) {
