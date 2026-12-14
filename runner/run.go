@@ -336,6 +336,15 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 		return
 	}
 
+	// Collection relies on what starting a server sets up, so this needs to
+	// happen before the first scheduled run
+	for _, server := range configuredServers {
+		registerServer(ctx, server, opts, logger)
+	}
+	for _, c := range clusters {
+		c.startMembers()
+	}
+
 	scheduler.TenMinute.Schedule(ctx, wg, func(ctx context.Context) {
 		checkConfigFileOutdated(configFilename, logger)
 		refreshClusters(ctx, clusters, serverSet, opts, logger, true)
@@ -359,13 +368,6 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 	scheduler.OneMinute.ScheduleSecondary(ctx, scheduler.TenMinute, wg, func(ctx context.Context) {
 		Gather1minStatsFromAllServers(ctx, serverSet.Current(), opts, logger)
 	}, logger, "high frequency statistics of all servers")
-
-	for _, server := range configuredServers {
-		registerServer(ctx, server, opts, logger)
-	}
-	for _, c := range clusters {
-		c.startMembers()
-	}
 
 	keepRunning = true
 	return
