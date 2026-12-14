@@ -13,7 +13,8 @@ import (
 )
 
 type Config struct {
-	Servers []ServerConfig
+	Servers  []ServerConfig
+	Clusters []ClusterConfig
 }
 
 // ServerIdentifier -
@@ -88,6 +89,7 @@ type ServerConfig struct {
 	AwsDbInstanceID         string `ini:"aws_db_instance_id"`
 	AwsDbClusterID          string `ini:"aws_db_cluster_id"`
 	AwsDbClusterReadonly    bool   `ini:"aws_db_cluster_readonly"`
+	DiscoverClusterMembers  bool   `ini:"discover_cluster_members"`
 	AwsAccessKeyID          string `ini:"aws_access_key_id"`
 	AwsSecretAccessKey      string `ini:"aws_secret_access_key"`
 	AwsAssumeRole           string `ini:"aws_assume_role"`

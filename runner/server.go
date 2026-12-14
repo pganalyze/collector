@@ -28,6 +28,16 @@ func initServerConfig(ctx context.Context, cfg config.ServerConfig, logger *util
 	return result
 }
 
+// shutdownServerConfig releases what initServerConfig set up.
+func shutdownServerConfig(ctx context.Context, cfg config.ServerConfig, logger *util.Logger) {
+	if cfg.OTelTracingProviderShutdownFunc == nil {
+		return
+	}
+	if err := cfg.OTelTracingProviderShutdownFunc(ctx); err != nil {
+		logger.PrintError("Failed to shutdown OpenTelemetry tracing provider: %s", err)
+	}
+}
+
 // registerServer sets up the background work that exchanges data with the
 // pganalyze API for one server. The work stops when ctx is canceled.
 func registerServer(ctx context.Context, server *state.Server, opts state.CollectionOpts, logger *util.Logger) {

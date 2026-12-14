@@ -15,6 +15,7 @@ import (
 
 	"github.com/pganalyze/collector/config"
 	"github.com/pganalyze/collector/input/postgres"
+	"github.com/pganalyze/collector/input/system"
 	"github.com/pganalyze/collector/input/system/selfhosted"
 	"github.com/pganalyze/collector/logs"
 	"github.com/pganalyze/collector/scheduler"
@@ -25,6 +26,7 @@ import (
 
 func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, configFilename string) (keepRunning bool, testRunSuccess chan bool, writeStateFile func(), shutdown func()) {
 	var servers []*state.Server
+	var clusters []*cluster
 
 	keepRunning = false
 	writeStateFile = func() {}
@@ -81,12 +83,10 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 
 	shutdown = func() {
 		for _, cfg := range conf.Servers {
-			if cfg.OTelTracingProviderShutdownFunc == nil {
-				continue
-			}
-			if err := cfg.OTelTracingProviderShutdownFunc(ctx); err != nil {
-				logger.PrintError("Failed to shutdown OpenTelemetry tracing provider: %s", err)
-			}
+			shutdownServerConfig(ctx, cfg, logger)
+		}
+		for _, c := range clusters {
+			c.shutdown(logger)
 		}
 		for _, cleanup := range driverCleanups {
 			cleanup()
@@ -101,6 +101,27 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 	hasAnyHeroku := false
 	hasAnyTembo := false
 
+	trackFeatures := func(config config.ServerConfig, systemType string) {
+		if !config.DisableLogs {
+			hasAnyLogsEnabled = true
+		}
+		if !config.DisableActivity {
+			hasAnyActivityEnabled = true
+		}
+		if systemType == "azure_database" {
+			hasAnyAzureDatabase = true
+		}
+		if systemType == "google_cloudsql" {
+			hasAnyGoogleCloudSQL = true
+		}
+		if systemType == "heroku" {
+			hasAnyHeroku = true
+		}
+		if systemType == "tembo" {
+			hasAnyTembo = true
+		}
+	}
+
 	serverConfigs := conf.Servers
 	for _, config := range serverConfigs {
 		if opts.TestRun && opts.TestSection != "" && opts.TestSection != config.SectionName {
@@ -110,30 +131,45 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 			config.DisableLogs = true
 		}
 		servers = append(servers, state.MakeServer(config, opts.TestRun))
-		if !config.DisableLogs {
-			hasAnyLogsEnabled = true
-		}
-		if !config.DisableActivity {
-			hasAnyActivityEnabled = true
-		}
-		if config.SystemType == "azure_database" {
-			hasAnyAzureDatabase = true
-		}
-		if config.SystemType == "google_cloudsql" {
-			hasAnyGoogleCloudSQL = true
-		}
-		if config.SystemType == "heroku" {
-			hasAnyHeroku = true
-		}
-		if config.SystemType == "tembo" {
-			hasAnyTembo = true
-		}
+		trackFeatures(config, config.SystemType)
 	}
 
-	if opts.TestRun && opts.TestSection != "" && len(servers) == 0 {
+	var clusterTemplates []config.ServerConfig
+	for _, clusterConfig := range conf.Clusters {
+		if opts.TestRun && opts.TestSection != "" && opts.TestSection != clusterConfig.SectionName {
+			continue
+		}
+		if !opts.CollectLogs {
+			clusterConfig.Template.DisableLogs = true
+		}
+		prefixedLogger := logger.WithPrefix(clusterConfig.SectionName)
+		clusterConfig.Template.HTTPClient = config.CreateHTTPClient(clusterConfig.Template, prefixedLogger, false)
+		clusters = append(clusters, &cluster{
+			config:   clusterConfig,
+			runCtx:   ctx,
+			discover: system.DiscoverClusterMembers,
+			checkStatus: func(ctx context.Context, server *state.Server) {
+				memberLogger := logger.WithPrefix(server.Config.SectionName)
+				if err := checkOneInitialCollectionStatus(ctx, server, opts, memberLogger); err != nil {
+					memberLogger.PrintVerbose("could not check initial collection status: %s", err)
+				}
+			},
+			start: func(ctx context.Context, server *state.Server) {
+				registerServer(ctx, server, opts, logger)
+			},
+			members: make(map[string]*clusterMember),
+		})
+		clusterTemplates = append(clusterTemplates, clusterConfig.Template)
+		trackFeatures(clusterConfig.Template, clusterConfig.SystemType)
+	}
+
+	if opts.TestRun && opts.TestSection != "" && len(servers) == 0 && len(clusters) == 0 {
 		var sectionNames []string
 		for _, config := range serverConfigs {
 			sectionNames = append(sectionNames, config.SectionName)
+		}
+		for _, clusterConfig := range conf.Clusters {
+			sectionNames = append(sectionNames, clusterConfig.SectionName)
 		}
 		logger.PrintError("ERROR - No section named %q (available sections: %s)", opts.TestSection, strings.Join(sectionNames, ", "))
 		testRunSuccess = make(chan bool, 1)
@@ -141,16 +177,35 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 		return
 	}
 
+	// Servers named in the config are started further down. Cluster members
+	// are started by their cluster, so that it can stop them individually.
+	configuredServers := servers
+	serverSet := state.NewServerSet(servers)
+	clustersRefreshed := refreshClusters(ctx, clusters, serverSet, opts, logger, false)
+	servers = serverSet.Current()
+
+	if opts.TestRun {
+		// A failed refresh has already logged its error
+		if clustersRefreshed {
+			for _, c := range clusters {
+				if c.memberCount() == 0 {
+					clustersRefreshed = false
+					logger.WithPrefix(c.config.SectionName).PrintError("ERROR - Found no cluster members to monitor")
+				}
+			}
+		}
+		if !clustersRefreshed {
+			testRunSuccess = make(chan bool, 1)
+			testRunSuccess <- false
+			return
+		}
+	}
+
 	if opts.GenerateStatsHelperSql != "" {
 		wg.Add(1)
 		testRunSuccess = make(chan bool)
 		go func() {
-			var matchingServer *state.Server
-			for _, server := range servers {
-				if opts.GenerateStatsHelperSql == server.Config.SectionName {
-					matchingServer = server
-				}
-			}
+			matchingServer := findServerForSection(servers, clusters, opts.GenerateStatsHelperSql)
 			if matchingServer == nil {
 				fmt.Fprintf(os.Stderr, "ERROR - Specified configuration section name '%s' not known\n", opts.GenerateStatsHelperSql)
 				testRunSuccess <- false
@@ -173,12 +228,7 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 		wg.Add(1)
 		testRunSuccess = make(chan bool)
 		go func() {
-			var matchingServer *state.Server
-			for _, server := range servers {
-				if opts.GenerateExplainAnalyzeHelperSql == server.Config.SectionName {
-					matchingServer = server
-				}
-			}
+			matchingServer := findServerForSection(servers, clusters, opts.GenerateExplainAnalyzeHelperSql)
 			if matchingServer == nil {
 				fmt.Fprintf(os.Stderr, "ERROR - Specified configuration section name '%s' not known\n", opts.GenerateExplainAnalyzeHelperSql)
 				testRunSuccess <- false
@@ -198,8 +248,6 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 	}
 
 	state.ReadStateFile(servers, opts, logger)
-
-	serverSet := state.NewServerSet(servers)
 
 	writeStateFile = func() {
 		state.WriteStateFile(serverSet.Current(), opts, logger)
@@ -274,7 +322,7 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 	}
 
 	if opts.DebugLogs {
-		SetupLogCollection(ctx, wg, serverSet, opts, logger, hasAnyHeroku, hasAnyGoogleCloudSQL, hasAnyAzureDatabase, hasAnyTembo)
+		SetupLogCollection(ctx, wg, serverSet, clusterTemplates, opts, logger, hasAnyHeroku, hasAnyGoogleCloudSQL, hasAnyAzureDatabase, hasAnyTembo)
 
 		// Keep running but only running log processing
 		keepRunning = true
@@ -290,11 +338,12 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 
 	scheduler.TenMinute.Schedule(ctx, wg, func(ctx context.Context) {
 		checkConfigFileOutdated(configFilename, logger)
+		refreshClusters(ctx, clusters, serverSet, opts, logger, true)
 		CollectAllServers(ctx, serverSet.Current(), opts, logger)
 	}, logger, "full snapshot of all servers")
 
 	if hasAnyLogsEnabled {
-		SetupLogCollection(ctx, wg, serverSet, opts, logger, hasAnyHeroku, hasAnyGoogleCloudSQL, hasAnyAzureDatabase, hasAnyTembo)
+		SetupLogCollection(ctx, wg, serverSet, clusterTemplates, opts, logger, hasAnyHeroku, hasAnyGoogleCloudSQL, hasAnyAzureDatabase, hasAnyTembo)
 	} else if util.IsHeroku() {
 		// Even if logs are deactivated, Heroku still requires us to have a functioning web server
 		util.SetupHttpHandlerDummy(ctx, logger)
@@ -311,8 +360,11 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 		Gather1minStatsFromAllServers(ctx, serverSet.Current(), opts, logger)
 	}, logger, "high frequency statistics of all servers")
 
-	for _, server := range serverSet.Current() {
+	for _, server := range configuredServers {
 		registerServer(ctx, server, opts, logger)
+	}
+	for _, c := range clusters {
+		c.startMembers()
 	}
 
 	keepRunning = true

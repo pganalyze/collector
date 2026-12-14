@@ -188,6 +188,9 @@ func getDefaultConfig() *ServerConfig {
 	if awsDbClusterReadonly := os.Getenv("AWS_DB_CLUSTER_READONLY"); awsDbClusterReadonly != "" {
 		config.AwsDbClusterReadonly = parseConfigBool(awsDbClusterReadonly)
 	}
+	if discoverClusterMembers := os.Getenv("DISCOVER_CLUSTER_MEMBERS"); discoverClusterMembers != "" {
+		config.DiscoverClusterMembers = parseConfigBool(discoverClusterMembers)
+	}
 	if awsAccessKeyID := os.Getenv("AWS_ACCESS_KEY_ID"); awsAccessKeyID != "" {
 		config.AwsAccessKeyID = awsAccessKeyID
 	}
@@ -672,9 +675,9 @@ func writeValueToTempfile(value string) (string, error) {
 	return file.Name(), nil
 }
 
-func preprocessConfig(config *ServerConfig) (*ServerConfig, error) {
-	var err error
-
+// applyHostDefaults fills in provider settings that are not set, but can be
+// derived from the database hostname.
+func applyHostDefaults(config *ServerConfig) {
 	host := config.GetDbHost()
 	if strings.HasSuffix(host, ".rds.amazonaws.com") {
 		parts := strings.SplitN(host, ".", 4)
@@ -733,6 +736,12 @@ func preprocessConfig(config *ServerConfig) (*ServerConfig, error) {
 			}
 		}
 	}
+}
+
+func preprocessConfig(config *ServerConfig) (*ServerConfig, error) {
+	var err error
+
+	applyHostDefaults(config)
 
 	// This is primarily for backwards compatibility when using the IP address of an instance
 	// combined with only specifying its name, but not its region.
@@ -967,6 +976,15 @@ func Read(testRun bool, logger *util.Logger, filename string) (Config, error) {
 			}
 
 			config.SectionName = sectionName
+			if config.DiscoverClusterMembers {
+				cluster, err := makeClusterConfig(*config)
+				if err != nil {
+					return conf, fmt.Errorf("Section %s: %s", sectionName, err)
+				}
+				conf.Clusters = append(conf.Clusters, cluster)
+				continue
+			}
+
 			config.SystemID, config.SystemType, config.SystemScope, config.SystemIDFallback, config.SystemTypeFallback, config.SystemScopeFallback = identifySystem(*config)
 
 			config.Identifier = ServerIdentifier{
@@ -992,7 +1010,7 @@ func Read(testRun bool, logger *util.Logger, filename string) (Config, error) {
 			conf.Servers = append(conf.Servers, *config)
 		}
 
-		if len(conf.Servers) == 0 {
+		if len(conf.Servers) == 0 && len(conf.Clusters) == 0 {
 			return conf, fmt.Errorf("Configuration contains no valid servers, please edit %s and reload the collector", filename)
 		}
 
@@ -1004,8 +1022,16 @@ func Read(testRun bool, logger *util.Logger, filename string) (Config, error) {
 			if err != nil {
 				return conf, err
 			}
-			config.SystemID, config.SystemType, config.SystemScope, config.SystemIDFallback, config.SystemTypeFallback, config.SystemScopeFallback = identifySystem(*config)
-			conf.Servers = append(conf.Servers, *config)
+			if config.DiscoverClusterMembers {
+				cluster, err := makeClusterConfig(*config)
+				if err != nil {
+					return conf, err
+				}
+				conf.Clusters = append(conf.Clusters, cluster)
+			} else {
+				config.SystemID, config.SystemType, config.SystemScope, config.SystemIDFallback, config.SystemTypeFallback, config.SystemScopeFallback = identifySystem(*config)
+				conf.Servers = append(conf.Servers, *config)
+			}
 		} else if util.IsHeroku() {
 			for _, kv := range os.Environ() {
 				parts := strings.SplitN(kv, "=", 2)
@@ -1047,8 +1073,10 @@ func Read(testRun bool, logger *util.Logger, filename string) (Config, error) {
 		}
 	}
 
+	serversAndTemplates := append(conf.ClusterTemplates(), conf.Servers...)
+
 	var hasIgnoreTablePattern = false
-	for _, server := range conf.Servers {
+	for _, server := range serversAndTemplates {
 		if server.IgnoreTablePattern != "" {
 			hasIgnoreTablePattern = true
 			break
@@ -1065,7 +1093,7 @@ func Read(testRun bool, logger *util.Logger, filename string) (Config, error) {
 
 	// The log download interval only applies to servers where we poll for logs, so
 	// warn instead of silently ignoring it for log streaming setups
-	for _, server := range conf.Servers {
+	for _, server := range serversAndTemplates {
 		if server.LogDownloadInterval != MinLogDownloadInterval && !server.SupportsLogDownload() {
 			logger.PrintWarning("Ignoring log_download_interval for section %s, since this server does not download logs (it either streams logs, or has no log collection configured)", server.SectionName)
 		}

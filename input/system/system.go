@@ -2,6 +2,9 @@ package system
 
 import (
 	"context"
+	"fmt"
+
+	"github.com/pganalyze/collector/config"
 
 	"github.com/pganalyze/collector/input/system/azure"
 	"github.com/pganalyze/collector/input/system/planetscale"
@@ -37,6 +40,15 @@ func DownloadLogFiles(ctx context.Context, server *state.Server, opts state.Coll
 	}
 
 	return
+}
+
+// DiscoverClusterMembers returns the current members of a cluster. An error
+// means the members could not be determined, not that there are none.
+func DiscoverClusterMembers(ctx context.Context, cluster config.ClusterConfig, logger *util.Logger) ([]config.ClusterMember, error) {
+	if cluster.SystemType == "amazon_rds" {
+		return rds.DiscoverClusterMembers(ctx, cluster.Template, logger)
+	}
+	return nil, fmt.Errorf("discovering cluster members is not supported for system type \"%s\"", cluster.SystemType)
 }
 
 // GetSystemState - Retrieves a system snapshot for this system and returns it
