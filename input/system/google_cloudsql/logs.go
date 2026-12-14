@@ -40,7 +40,7 @@ type LogStreamItem struct {
 	IsAlloyDBCluster bool
 }
 
-func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, servers []*state.Server, logger *util.Logger, config config.ServerConfig, gcpLogStream chan LogStreamItem, opts state.CollectionOpts) error {
+func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, serverSet *state.ServerSet, logger *util.Logger, config config.ServerConfig, gcpLogStream chan LogStreamItem, opts state.CollectionOpts) error {
 	if strings.Count(config.GcpPubsubSubscription, "/") != 3 {
 		return fmt.Errorf("unsupported subscription format - must be \"projects/PROJECT_NAME/subscriptions/SUBSCRIPTION_NAME\", got: %s", config.GcpPubsubSubscription)
 	}
@@ -101,8 +101,8 @@ func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, servers []*s
 					t, _ := time.Parse(time.RFC3339Nano, msg.Timestamp)
 
 					var server *state.Server
-					for _, s := range servers {
-						if parts[0] == s.Config.GcpProjectID && parts[1] != "" && parts[1] == s.Config.GcpCloudSQLInstanceID {
+					for _, s := range serverSet.Current() {
+						if config.GcpPubsubSubscription == s.Config.GcpPubsubSubscription && parts[0] == s.Config.GcpProjectID && parts[1] != "" && parts[1] == s.Config.GcpCloudSQLInstanceID {
 							server = s
 						}
 					}
@@ -149,8 +149,8 @@ func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, servers []*s
 					t, _ := time.Parse(time.RFC3339Nano, msg.Timestamp)
 
 					var server *state.Server
-					for _, s := range servers {
-						if projectID == s.Config.GcpProjectID && clusterID != "" && clusterID == s.Config.GcpAlloyDBClusterID && instanceID != "" && instanceID == s.Config.GcpAlloyDBInstanceID {
+					for _, s := range serverSet.Current() {
+						if config.GcpPubsubSubscription == s.Config.GcpPubsubSubscription && projectID == s.Config.GcpProjectID && clusterID != "" && clusterID == s.Config.GcpAlloyDBClusterID && instanceID != "" && instanceID == s.Config.GcpAlloyDBInstanceID {
 							server = s
 						}
 					}
@@ -191,20 +191,21 @@ func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, servers []*s
 	return nil
 }
 
-func SetupLogSubscriber(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, servers []*state.Server, parsedLogStream chan state.ParsedLogStreamItem) error {
+func SetupLogSubscriber(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, serverSet *state.ServerSet, parsedLogStream chan state.ParsedLogStreamItem) error {
 	gcpLogStream := make(chan LogStreamItem, state.LogStreamBufferLen)
-	setupLogTransformer(ctx, wg, servers, gcpLogStream, parsedLogStream, logger)
+	setupLogTransformer(ctx, wg, gcpLogStream, parsedLogStream, logger)
 
 	// This map is used to avoid duplicate receivers to the same subscriber
-	serversByPubSub := make(map[string][]*state.Server)
-	for _, server := range servers {
-		if server.Config.GcpPubsubSubscription != "" {
-			serversByPubSub[server.Config.GcpPubsubSubscription] = append(serversByPubSub[server.Config.GcpPubsubSubscription], server)
+	configByPubSub := make(map[string]config.ServerConfig)
+	for _, server := range serverSet.Current() {
+		subscription := server.Config.GcpPubsubSubscription
+		if _, exists := configByPubSub[subscription]; subscription != "" && !exists {
+			configByPubSub[subscription] = server.Config
 		}
 	}
 
-	for _, s := range serversByPubSub {
-		err := setupPubSubSubscriber(ctx, wg, s, logger, s[0].Config, gcpLogStream, opts)
+	for _, cfg := range configByPubSub {
+		err := setupPubSubSubscriber(ctx, wg, serverSet, logger, cfg, gcpLogStream, opts)
 		if err != nil {
 			if opts.TestRun {
 				return err
@@ -221,7 +222,7 @@ func SetupLogSubscriber(ctx context.Context, wg *sync.WaitGroup, opts state.Coll
 // AlloyDB adds a special [filename:lineno] prefix to all log lines (not part of log_line_prefix)
 var alloyPrefix = regexp.MustCompile(`(?s)^\[[\w.-]+:\d+\]  (.*)`)
 
-func setupLogTransformer(ctx context.Context, wg *sync.WaitGroup, servers []*state.Server, in <-chan LogStreamItem, out chan state.ParsedLogStreamItem, logger *util.Logger) {
+func setupLogTransformer(ctx context.Context, wg *sync.WaitGroup, in <-chan LogStreamItem, out chan state.ParsedLogStreamItem, logger *util.Logger) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
