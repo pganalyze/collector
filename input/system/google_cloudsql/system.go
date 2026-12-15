@@ -2,7 +2,9 @@ package google_cloudsql
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	alloydb "cloud.google.com/go/alloydb/apiv1alpha"
@@ -10,51 +12,137 @@ import (
 	"github.com/pganalyze/collector/config"
 	"github.com/pganalyze/collector/state"
 	"github.com/pganalyze/collector/util"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	"google.golang.org/api/sqladmin/v1beta4"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const resourceLookupTimeout = 30 * time.Second
 
+// How long to wait before looking up instance info again after it failed due
+// to missing credentials or permissions
+const instanceInfoRetryInterval = 1 * time.Hour
+
+var errNoCredentials = errors.New("no Google Cloud credentials found")
+
 // GetSystemState - Gets system information about a Cloud SQL or AlloyDB instance
-func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logger) (system state.SystemState) {
+func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logger, opts state.CollectionOpts) (system state.SystemState) {
 	config := server.Config
+	info := &server.GcpInstanceInfo
 	system.Info.Type = state.GoogleCloudSQLSystem
 	server.SelfTest.MarkCollectionAspectNotAvailable(state.CollectionAspectSystemStats, "not available on this platform")
+
+	if !hasInstanceIdentifiers(config) {
+		return
+	}
+
+	// Labels only change when a lookup succeeds, otherwise keep the previous ones
+	system.Info.ResourceTags = server.PrevState.System.Info.ResourceTags
+	if !opts.TestRun && time.Now().Before(info.RetryAfter) {
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, resourceLookupTimeout)
 	defer cancel()
 
-	var labels map[string]string
-	var err error
-	if config.GcpCloudSQLInstanceID != "" {
-		labels, err = getCloudSQLLabels(ctx, config)
-	} else if config.GcpAlloyDBClusterID != "" && config.GcpAlloyDBInstanceID != "" {
-		labels, err = getAlloyDBLabels(ctx, config)
-	}
+	labels, err := getInstanceLabels(ctx, config)
 	if err != nil {
-		logger.PrintWarning("GCP/System: Could not get instance labels, resource tags will not be set: %s", err)
+		handleLookupError(server, logger, err, opts.TestRun)
 		return
 	}
 
+	if info.Warned {
+		logger.PrintInfo("GCP/System: Now collecting instance labels as resource tags")
+	}
+	info.RetryAfter = time.Time{}
+	info.Warned = false
 	system.Info.ResourceTags = labels
 	return
 }
 
-func getClientOptions(config config.ServerConfig) (clientOpts []option.ClientOption) {
-	if config.GcpCredentialsFile != "" {
-		clientOpts = append(clientOpts, option.WithCredentialsFile(config.GcpCredentialsFile))
+func hasInstanceIdentifiers(config config.ServerConfig) bool {
+	if config.GcpCloudSQLInstanceID != "" {
+		return config.GcpProjectID != ""
+	}
+	return config.GcpProjectID != "" && config.GcpRegion != "" && config.GcpAlloyDBClusterID != "" && config.GcpAlloyDBInstanceID != ""
+}
+
+func handleLookupError(server *state.Server, logger *util.Logger, err error, testRun bool) {
+	info := &server.GcpInstanceInfo
+	server.SelfTest.HintCollectionAspect(state.CollectionAspectSystemStats, "Unable to get instance labels for resource tags: %s", err)
+
+	noCredentials := errors.Is(err, errNoCredentials)
+	if !noCredentials && !isPermissionDenied(err) {
+		logger.PrintError("GCP/System: Could not get instance labels for resource tags: %s", err)
+		return
+	}
+
+	info.RetryAfter = time.Now().Add(instanceInfoRetryInterval)
+	if !info.Warned || testRun {
+		message := fmt.Sprintf("GCP/System: Not collecting instance labels as resource tags: %s (will retry every hour)", err)
+		if noCredentials {
+			logger.PrintInfo("%s", message)
+		} else {
+			logger.PrintWarning("%s", message)
+		}
+	}
+	info.Warned = true
+}
+
+func isPermissionDenied(err error) bool {
+	var apiErr *googleapi.Error
+	if errors.As(err, &apiErr) {
+		return apiErr.Code == http.StatusForbidden || apiErr.Code == http.StatusUnauthorized
+	}
+	code := status.Code(err)
+	return code == codes.PermissionDenied || code == codes.Unauthenticated
+}
+
+// IAM authentication connects using the application default credentials, so
+// use the same identity here instead of the credentials file for Pub/Sub
+func getCredentialsFile(config config.ServerConfig) string {
+	if config.DbUseIamAuth {
+		return ""
+	}
+	return config.GcpCredentialsFile
+}
+
+func getClientOptions(config config.ServerConfig) (clientOpts []option.ClientOption, err error) {
+	if credentialsFile := getCredentialsFile(config); credentialsFile != "" {
+		var credentialsOpt option.ClientOption
+		credentialsOpt, err = credentialsFileOption(credentialsFile)
+		if err != nil {
+			return
+		}
+		clientOpts = append(clientOpts, credentialsOpt)
 	}
 	return
 }
 
-func getCloudSQLLabels(ctx context.Context, config config.ServerConfig) (map[string]string, error) {
-	if config.GcpProjectID == "" {
-		return nil, fmt.Errorf("gcp_project_id / GCP_PROJECT_ID is required")
+func newClientError(config config.ServerConfig, what string, err error) error {
+	if getCredentialsFile(config) == "" {
+		return fmt.Errorf("%w (creating %s client: %s)", errNoCredentials, what, err)
 	}
-	service, err := sqladmin.NewService(ctx, getClientOptions(config)...)
+	return fmt.Errorf("creating %s client: %s", what, err)
+}
+
+func getInstanceLabels(ctx context.Context, config config.ServerConfig) (map[string]string, error) {
+	if config.GcpCloudSQLInstanceID != "" {
+		return getCloudSQLLabels(ctx, config)
+	}
+	return getAlloyDBLabels(ctx, config)
+}
+
+func getCloudSQLLabels(ctx context.Context, config config.ServerConfig) (map[string]string, error) {
+	clientOpts, err := getClientOptions(config)
 	if err != nil {
-		return nil, fmt.Errorf("creating Cloud SQL Admin client: %w (requires GCP credentials)", err)
+		return nil, err
+	}
+	service, err := sqladmin.NewService(ctx, clientOpts...)
+	if err != nil {
+		return nil, newClientError(config, "Cloud SQL Admin", err)
 	}
 	instance, err := service.Instances.Get(config.GcpProjectID, config.GcpCloudSQLInstanceID).Context(ctx).Do()
 	if err != nil {
@@ -67,12 +155,13 @@ func getCloudSQLLabels(ctx context.Context, config config.ServerConfig) (map[str
 }
 
 func getAlloyDBLabels(ctx context.Context, config config.ServerConfig) (map[string]string, error) {
-	if config.GcpProjectID == "" || config.GcpRegion == "" {
-		return nil, fmt.Errorf("gcp_project_id / GCP_PROJECT_ID and gcp_region / GCP_REGION are required")
-	}
-	client, err := alloydb.NewAlloyDBAdminClient(ctx, getClientOptions(config)...)
+	clientOpts, err := getClientOptions(config)
 	if err != nil {
-		return nil, fmt.Errorf("creating AlloyDB Admin client: %w (requires GCP credentials)", err)
+		return nil, err
+	}
+	client, err := alloydb.NewAlloyDBAdminClient(ctx, clientOpts...)
+	if err != nil {
+		return nil, newClientError(config, "AlloyDB Admin", err)
 	}
 	defer client.Close()
 

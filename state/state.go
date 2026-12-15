@@ -312,6 +312,10 @@ type Server struct {
 
 	SelfTest *SelfTestResult
 
+	// Tracks lookups of Google Cloud instance labels, which are retried later
+	// when they fail due to missing credentials or permissions
+	GcpInstanceInfo GcpInstanceInfoState
+
 	FullSnapshotUpload    chan *pganalyze_collector.FullSnapshot
 	CompactSnapshotUpload chan *pganalyze_collector.CompactSnapshot
 	WebSocket             *util.ReconnectingSocket

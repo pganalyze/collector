@@ -47,7 +47,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 	if config.SystemType == "amazon_rds" {
 		system = rds.GetSystemState(ctx, server, logger)
 	} else if config.SystemType == "google_cloudsql" {
-		system = google_cloudsql.GetSystemState(ctx, server, logger)
+		system = google_cloudsql.GetSystemState(ctx, server, logger, opts)
 	} else if config.SystemType == "azure_database" {
 		system = azure.GetSystemState(ctx, server, logger)
 	} else if config.SystemType == "heroku" {
