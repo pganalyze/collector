@@ -51,7 +51,11 @@ func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, servers []*s
 	var clientOpts []option.ClientOption
 	if config.GcpCredentialsFile != "" {
 		logger.PrintVerbose("Using GCP credentials file located at: %s", config.GcpCredentialsFile)
-		clientOpts = append(clientOpts, option.WithCredentialsFile(config.GcpCredentialsFile))
+		credentialsOpt, err := credentialsFileOption(config.GcpCredentialsFile)
+		if err != nil {
+			return err
+		}
+		clientOpts = append(clientOpts, credentialsOpt)
 	} else {
 		logger.PrintVerbose("No GCP credentials file provided; assuming GKE workload identity or VM-associated service account")
 	}

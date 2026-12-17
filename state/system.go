@@ -381,3 +381,11 @@ func (curr DiskStats) DiffSince(prev DiskStats, collectedIntervalSecs uint32) Di
 
 	return diffed
 }
+
+// GcpInstanceInfoState tracks the Google Cloud instance info lookup for a server
+type GcpInstanceInfoState struct {
+	// Set while the lookup is backing off after missing credentials or permissions
+	RetryAfter time.Time
+	// Whether a failure was already logged at warning/info level, to avoid repeating it
+	Warned bool
+}
