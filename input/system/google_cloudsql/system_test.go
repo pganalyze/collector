@@ -9,7 +9,6 @@ import (
 	"log"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pganalyze/collector/config"
 	"github.com/pganalyze/collector/state"
@@ -75,63 +74,48 @@ func newTestServer() *state.Server {
 }
 
 func TestHandleLookupError(t *testing.T) {
-	logger := &util.Logger{Destination: log.New(io.Discard, "", 0)}
-
-	server := newTestServer()
-	handleLookupError(server, logger, fmt.Errorf("getting instance: %w", &googleapi.Error{Code: 403}), false)
-	if server.GcpInstanceInfo.RetryAfter.Before(time.Now().Add(instanceInfoRetryInterval - time.Minute)) {
-		t.Errorf("expected permission error to back off, got retry after %s", server.GcpInstanceInfo.RetryAfter)
-	}
-	if !server.GcpInstanceInfo.Warned {
-		t.Errorf("expected permission error to be marked as warned")
-	}
-
-	server = newTestServer()
-	handleLookupError(server, logger, fmt.Errorf("%w (creating client)", errNoCredentials), false)
-	if server.GcpInstanceInfo.RetryAfter.IsZero() || !server.GcpInstanceInfo.Warned {
-		t.Errorf("expected missing credentials to back off and be marked as warned")
-	}
-
-	server = newTestServer()
-	handleLookupError(server, logger, errors.New("connection reset"), false)
-	if !server.GcpInstanceInfo.RetryAfter.IsZero() || server.GcpInstanceInfo.Warned {
-		t.Errorf("expected other errors to retry on the next snapshot, got %+v", server.GcpInstanceInfo)
-	}
-}
-
-func TestHandleLookupErrorWarnsOnce(t *testing.T) {
 	var output bytes.Buffer
 	logger := &util.Logger{Destination: log.New(&output, "", 0)}
+
 	server := newTestServer()
-	denied := fmt.Errorf("getting instance: %w", &googleapi.Error{Code: 403})
-
-	if instanceInfoRetryInterval != time.Hour {
-		t.Errorf("retry messages say \"every hour\", update them if the interval changes")
+	handleLookupError(server, logger, fmt.Errorf("getting instance: %w", &googleapi.Error{Code: 403}))
+	if !server.GcpInstanceInfo.AuthFailed {
+		t.Errorf("expected permission error to disable the lookup")
 	}
-	handleLookupError(server, logger, denied, false)
-	handleLookupError(server, logger, denied, false)
-	if !strings.Contains(output.String(), "will retry every hour") {
-		t.Errorf("expected retry interval in warning, got: %s", output.String())
-	}
-	if count := strings.Count(output.String(), "W GCP/System"); count != 1 {
-		t.Errorf("expected one warning for repeated permission errors, got %d: %s", count, output.String())
+	if !strings.Contains(output.String(), "W GCP/System") || !strings.Contains(output.String(), "restarted or reloaded") {
+		t.Errorf("expected a warning about restarting, got: %s", output.String())
 	}
 
-	handleLookupError(server, logger, denied, true)
-	if count := strings.Count(output.String(), "W GCP/System"); count != 2 {
-		t.Errorf("expected another warning during a test run, got %d: %s", count, output.String())
+	output.Reset()
+	server = newTestServer()
+	handleLookupError(server, logger, fmt.Errorf("%w (creating client)", errNoCredentials))
+	if !server.GcpInstanceInfo.AuthFailed {
+		t.Errorf("expected missing credentials to disable the lookup")
+	}
+	if !strings.Contains(output.String(), "W GCP/System") {
+		t.Errorf("expected a warning, got: %s", output.String())
+	}
+
+	output.Reset()
+	server = newTestServer()
+	handleLookupError(server, logger, errors.New("connection reset"))
+	if server.GcpInstanceInfo.AuthFailed {
+		t.Errorf("expected other errors to keep retrying on every snapshot")
+	}
+	if !strings.Contains(output.String(), "E GCP/System") {
+		t.Errorf("expected an error message, got: %s", output.String())
 	}
 }
 
-func TestGetSystemStateKeepsPreviousTagsDuringBackoff(t *testing.T) {
+func TestGetSystemStateKeepsPreviousTagsWhenAuthFailed(t *testing.T) {
 	logger := &util.Logger{Destination: log.New(io.Discard, "", 0)}
 	server := newTestServer()
 	server.Config = config.ServerConfig{GcpProjectID: "p", GcpCloudSQLInstanceID: "i"}
 	server.PrevState.System.Info.ResourceTags = map[string]string{"env": "prod"}
-	server.GcpInstanceInfo.RetryAfter = time.Now().Add(time.Hour)
+	server.GcpInstanceInfo.AuthFailed = true
 
 	system := GetSystemState(context.Background(), server, logger, state.CollectionOpts{})
 	if system.Info.ResourceTags["env"] != "prod" {
-		t.Errorf("expected previous tags to be kept during backoff, got %v", system.Info.ResourceTags)
+		t.Errorf("expected previous tags to be kept when the lookup is disabled, got %v", system.Info.ResourceTags)
 	}
 }

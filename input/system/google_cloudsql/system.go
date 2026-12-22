@@ -21,16 +21,11 @@ import (
 
 const resourceLookupTimeout = 30 * time.Second
 
-// How long to wait before looking up instance info again after it failed due
-// to missing credentials or permissions
-const instanceInfoRetryInterval = 1 * time.Hour
-
 var errNoCredentials = errors.New("no Google Cloud credentials found")
 
 // GetSystemState - Gets system information about a Cloud SQL or AlloyDB instance
 func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logger, opts state.CollectionOpts) (system state.SystemState) {
 	config := server.Config
-	info := &server.GcpInstanceInfo
 	system.Info.Type = state.GoogleCloudSQLSystem
 	server.SelfTest.MarkCollectionAspectNotAvailable(state.CollectionAspectSystemStats, "not available on this platform")
 
@@ -40,7 +35,7 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 
 	// Labels only change when a lookup succeeds, otherwise keep the previous ones
 	system.Info.ResourceTags = server.PrevState.System.Info.ResourceTags
-	if !opts.TestRun && time.Now().Before(info.RetryAfter) {
+	if server.GcpInstanceInfo.AuthFailed && !opts.TestRun {
 		return
 	}
 
@@ -49,15 +44,11 @@ func GetSystemState(ctx context.Context, server *state.Server, logger *util.Logg
 
 	labels, err := getInstanceLabels(ctx, config)
 	if err != nil {
-		handleLookupError(server, logger, err, opts.TestRun)
+		handleLookupError(server, logger, err)
 		return
 	}
 
-	if info.Warned {
-		logger.PrintInfo("GCP/System: Now collecting instance labels as resource tags")
-	}
-	info.RetryAfter = time.Time{}
-	info.Warned = false
+	server.GcpInstanceInfo.AuthFailed = false
 	system.Info.ResourceTags = labels
 	return
 }
@@ -69,26 +60,16 @@ func hasInstanceIdentifiers(config config.ServerConfig) bool {
 	return config.GcpProjectID != "" && config.GcpRegion != "" && config.GcpAlloyDBClusterID != "" && config.GcpAlloyDBInstanceID != ""
 }
 
-func handleLookupError(server *state.Server, logger *util.Logger, err error, testRun bool) {
-	info := &server.GcpInstanceInfo
+func handleLookupError(server *state.Server, logger *util.Logger, err error) {
 	server.SelfTest.HintCollectionAspect(state.CollectionAspectSystemStats, "Unable to get instance labels for resource tags: %s", err)
 
-	noCredentials := errors.Is(err, errNoCredentials)
-	if !noCredentials && !isPermissionDenied(err) {
+	if !errors.Is(err, errNoCredentials) && !isPermissionDenied(err) {
 		logger.PrintError("GCP/System: Could not get instance labels for resource tags: %s", err)
 		return
 	}
 
-	info.RetryAfter = time.Now().Add(instanceInfoRetryInterval)
-	if !info.Warned || testRun {
-		message := fmt.Sprintf("GCP/System: Not collecting instance labels as resource tags: %s (will retry every hour)", err)
-		if noCredentials {
-			logger.PrintInfo("%s", message)
-		} else {
-			logger.PrintWarning("%s", message)
-		}
-	}
-	info.Warned = true
+	server.GcpInstanceInfo.AuthFailed = true
+	logger.PrintWarning("GCP/System: Not collecting instance labels as resource tags: %s (not trying again until the collector is restarted or reloaded)", err)
 }
 
 func isPermissionDenied(err error) bool {
