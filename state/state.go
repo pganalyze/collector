@@ -246,6 +246,8 @@ type CollectionOpts struct {
 
 	OutputAsJson bool
 	VeryVerbose  bool
+
+	LogTestChildArgs []string
 }
 
 type Grant struct {

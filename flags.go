@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	flag "github.com/ogier/pflag"
 )
 
 // Each of these flags selects a separate code path; only allow one
@@ -131,4 +133,28 @@ func joinList(items []string, conjunction string) string {
 		return items[0]
 	}
 	return strings.Join(items[:len(items)-1], ", ") + " " + conjunction + " " + items[len(items)-1]
+}
+
+// Flags passed to the process that repeats the log test with reduced
+// privileges.
+var logTestChildFlags = []string{
+	"config",
+	"test-section",
+	"verbose",
+	"very-verbose",
+	"json-logs",
+	"no-log-timestamps",
+	"syslog",
+}
+
+// logTestChildArgs returns the arguments for the child process that repeats the
+// log test with reduced privileges based on a given FlagSet.
+func logTestChildArgs(flags *flag.FlagSet) []string {
+	var args []string
+	flags.Visit(func(f *flag.Flag) {
+		if slices.Contains(logTestChildFlags, f.Name) {
+			args = append(args, fmt.Sprintf("--%s=%s", f.Name, f.Value.String()))
+		}
+	})
+	return args
 }
