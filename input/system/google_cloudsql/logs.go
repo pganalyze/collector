@@ -92,9 +92,16 @@ func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, servers []*s
 
 // handlePubSubMessage returns the log line contained in a Pub/Sub message (if
 // it belongs to one of the given servers), and whether to acknowledge the
-// message. Messages that are not acknowledged get delivered again, potentially
-// to a different collector.
+// message. Unacknowledged messages are redelivered, potentially to a different
+// collector.
 func handlePubSubMessage(data []byte, servers []*state.Server, maxAge time.Duration, opts state.CollectionOpts, logger *util.Logger) (item *LogStreamItem, ack bool) {
+	item, ack = routePubSubMessage(data, servers, maxAge, opts, logger)
+	// Do not acknowledge when testing to avoid "stealing" them from a daemon
+	// process using the same subscription
+	return item, ack && !opts.TestRun
+}
+
+func routePubSubMessage(data []byte, servers []*state.Server, maxAge time.Duration, opts state.CollectionOpts, logger *util.Logger) (item *LogStreamItem, ack bool) {
 	var msg googleLogMessage
 	err := json.Unmarshal(data, &msg)
 	if err != nil {
