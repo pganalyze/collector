@@ -158,7 +158,9 @@ func downloadLogsForServerWithLocksAndCallbacks(ctx context.Context, wg *sync.Wa
 
 func downloadLogsForServer(ctx context.Context, server *state.Server, opts state.CollectionOpts, logger *util.Logger) (state.PersistedLogState, bool, error) {
 	err := output.EnsureGrant(ctx, server, opts, logger, false)
-	if err != nil || !server.Grant.Load().ValidConfig {
+	// Bail if we could not secure a grant, unless we're intentionally running
+	// without one (e.g., log tests).
+	if err != nil || (!opts.ForceEmptyGrant && !server.Grant.Load().ValidConfig) {
 		return server.LogPrevState, false, err
 	}
 	transientLogState := state.TransientLogState{CollectedAt: time.Now()}
