@@ -17,7 +17,6 @@ import (
 	"github.com/pganalyze/collector/input/postgres"
 	"github.com/pganalyze/collector/input/system/selfhosted"
 	"github.com/pganalyze/collector/logs"
-	"github.com/pganalyze/collector/output"
 	"github.com/pganalyze/collector/scheduler"
 	"github.com/pganalyze/collector/selftest"
 	"github.com/pganalyze/collector/state"
@@ -52,18 +51,7 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 	needsIAMCloudSQL := false
 	needsIAMAlloyDB := false
 	for idx, cfg := range conf.Servers {
-		prefixedLogger := logger.WithPrefix(cfg.SectionName)
-		prefixedLogger.PrintVerbose("Identified as api_system_type: %s, api_system_scope: %s, api_system_id: %s", cfg.SystemType, cfg.SystemScope, cfg.SystemID)
-
-		conf.Servers[idx].HTTPClient = config.CreateHTTPClient(cfg, prefixedLogger, false)
-		conf.Servers[idx].HTTPClientWithRetry = config.CreateHTTPClient(cfg, prefixedLogger, true)
-		if cfg.OtelExporterOtlpEndpoint != "" {
-			conf.Servers[idx].OTelTracingProvider, conf.Servers[idx].OTelTracingProviderShutdownFunc, err = config.CreateOTelTracingProvider(ctx, cfg)
-			logger.PrintVerbose("Initializing OpenTelemetry tracing provider with endpoint: %s", cfg.OtelExporterOtlpEndpoint)
-			if err != nil {
-				logger.PrintError("Failed to initialize OpenTelemetry tracing provider, disabling exports: %s", err)
-			}
-		}
+		conf.Servers[idx] = initServerConfig(ctx, cfg, logger)
 		if cfg.DbUseIamAuth && cfg.SystemType == "google_cloudsql" {
 			if cfg.GcpCloudSQLInstanceID != "" {
 				needsIAMCloudSQL = true
@@ -211,8 +199,10 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 
 	state.ReadStateFile(servers, opts, logger)
 
+	serverSet := state.NewServerSet(servers)
+
 	writeStateFile = func() {
-		state.WriteStateFile(servers, opts, logger)
+		state.WriteStateFile(serverSet.Current(), opts, logger)
 	}
 
 	if opts.TestRun {
@@ -228,8 +218,9 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 		// This channel is buffered so the function can exit (and mark the wait group as done)
 		// without the caller consuming the channel, e.g. when the context gets canceled
 		testRunSuccess = make(chan bool, 1)
-		SetupWebsocketForAllServers(ctx, servers, opts, logger)
-		output.SetupSnapshotUploadForAllServers(ctx, servers, opts, logger)
+		for _, server := range servers {
+			registerServer(ctx, server, opts, logger)
+		}
 		go func() {
 			if opts.TestExplain {
 				success := true
@@ -299,7 +290,7 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 
 	scheduler.TenMinute.Schedule(ctx, wg, func(ctx context.Context) {
 		checkConfigFileOutdated(configFilename, logger)
-		CollectAllServers(ctx, servers, opts, logger)
+		CollectAllServers(ctx, serverSet.Current(), opts, logger)
 	}, logger, "full snapshot of all servers")
 
 	if hasAnyLogsEnabled {
@@ -311,18 +302,18 @@ func Run(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, log
 
 	if hasAnyActivityEnabled {
 		scheduler.TenSecond.Schedule(ctx, wg, func(ctx context.Context) {
-			CollectActivityFromAllServers(ctx, servers, opts, logger)
+			CollectActivityFromAllServers(ctx, serverSet.Current(), opts, logger)
 		}, logger, "activity snapshot of all servers")
 	}
 
 	// This captures stats every minute, except for minute 10 when full snapshot collection takes over
 	scheduler.OneMinute.ScheduleSecondary(ctx, scheduler.TenMinute, wg, func(ctx context.Context) {
-		Gather1minStatsFromAllServers(ctx, servers, opts, logger)
+		Gather1minStatsFromAllServers(ctx, serverSet.Current(), opts, logger)
 	}, logger, "high frequency statistics of all servers")
 
-	SetupWebsocketForAllServers(ctx, servers, opts, logger)
-	output.SetupSnapshotUploadForAllServers(ctx, servers, opts, logger)
-	SetupQueryRunnerForAllServers(ctx, servers, opts, logger)
+	for _, server := range serverSet.Current() {
+		registerServer(ctx, server, opts, logger)
+	}
 
 	keepRunning = true
 	return
