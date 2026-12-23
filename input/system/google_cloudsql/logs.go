@@ -68,115 +68,14 @@ func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, servers []*s
 		for {
 			logger.PrintVerbose("Initializing Google Pub/Sub handler")
 			err := sub.Receive(ctx, func(ctx context.Context, pubsubMsg *pubsub.Message) {
-				var msg googleLogMessage
-				err = json.Unmarshal(pubsubMsg.Data, &msg)
-				if err != nil {
-					logger.PrintError("Error parsing JSON: %s", err)
-					pubsubMsg.Ack()
-					return
+				item, ack := handlePubSubMessage(pubsubMsg.Data, servers, maxAge, opts, logger)
+				if item != nil {
+					gcpLogStream <- *item
 				}
-
-				if opts.VeryVerbose {
-					jsonData, err := json.MarshalIndent(msg, "", "  ")
-					if err != nil {
-						logger.PrintVerbose("Failed to convert googleLogMessage struct to JSON: %v", err)
-					}
-					logger.PrintVerbose("Received Google Pub/Sub log data in the following format:\n")
-					logger.PrintVerbose(string(jsonData))
-				}
-
-				switch msg.Resource.ResourceType {
-				case "cloudsql_database":
-					if !strings.HasSuffix(msg.LogName, "postgres.log") {
-						pubsubMsg.Ack()
-						return
-					}
-					databaseID, ok := msg.Resource.Labels["database_id"]
-					if !ok || strings.Count(databaseID, ":") != 1 {
-						pubsubMsg.Ack()
-						return
-					}
-
-					parts := strings.SplitN(databaseID, ":", 2) // project_id:instance_id
-					t, _ := time.Parse(time.RFC3339Nano, msg.Timestamp)
-
-					var server *state.Server
-					for _, s := range servers {
-						if parts[0] == s.Config.GcpProjectID && parts[1] != "" && parts[1] == s.Config.GcpCloudSQLInstanceID {
-							server = s
-						}
-					}
-
-					if server == nil {
-						if t.Add(maxAge).After(time.Now()) {
-							// Return recent messages to be processed by a different collector
-							pubsubMsg.Nack()
-						} else {
-							// Ack message but discard it (this causes it to be lost and cleaned up)
-							pubsubMsg.Ack()
-						}
-						return
-					}
-
-					gcpLogStream <- LogStreamItem{
-						Content:    msg.TextPayload,
-						OccurredAt: t,
-						Server:     server,
-					}
+				if ack {
 					pubsubMsg.Ack()
-					return
-				case "alloydb.googleapis.com/Instance":
-					if !strings.HasSuffix(msg.LogName, "postgres.log") {
-						pubsubMsg.Ack()
-						return
-					}
-					clusterID, ok := msg.Resource.Labels["cluster_id"]
-					if !ok {
-						pubsubMsg.Ack()
-						return
-					}
-					instanceID, ok := msg.Resource.Labels["instance_id"]
-					if !ok {
-						pubsubMsg.Ack()
-						return
-					}
-					projectID, ok := msg.Labels["CONSUMER_PROJECT"]
-					if !ok {
-						pubsubMsg.Ack()
-						return
-					}
-
-					t, _ := time.Parse(time.RFC3339Nano, msg.Timestamp)
-
-					var server *state.Server
-					for _, s := range servers {
-						if projectID == s.Config.GcpProjectID && clusterID != "" && clusterID == s.Config.GcpAlloyDBClusterID && instanceID != "" && instanceID == s.Config.GcpAlloyDBInstanceID {
-							server = s
-						}
-					}
-
-					if server == nil {
-						if t.Add(maxAge).After(time.Now()) {
-							// Return recent messages to be processed by a different collector
-							pubsubMsg.Nack()
-						} else {
-							// Ack message but discard it (this causes it to be lost and cleaned up)
-							pubsubMsg.Ack()
-						}
-						return
-					}
-
-					gcpLogStream <- LogStreamItem{
-						Content:          msg.TextPayload,
-						OccurredAt:       t,
-						Server:           server,
-						IsAlloyDBCluster: true,
-					}
-					pubsubMsg.Ack()
-					return
-				default:
-					pubsubMsg.Ack()
-					return
+				} else {
+					pubsubMsg.Nack()
 				}
 			})
 			if err == nil || err == context.Canceled {
@@ -189,6 +88,90 @@ func setupPubSubSubscriber(ctx context.Context, wg *sync.WaitGroup, servers []*s
 	}(ctx, wg, logger, sub, config.GcpPubsubMaxAgeParsed)
 
 	return nil
+}
+
+// handlePubSubMessage returns the log line contained in a Pub/Sub message (if
+// it belongs to one of the given servers), and whether to acknowledge the
+// message. Unacknowledged messages are redelivered, potentially to a different
+// collector.
+func handlePubSubMessage(data []byte, servers []*state.Server, maxAge time.Duration, opts state.CollectionOpts, logger *util.Logger) (item *LogStreamItem, ack bool) {
+	item, ack = routePubSubMessage(data, servers, maxAge, opts, logger)
+	// Do not acknowledge when testing to avoid "stealing" them from a daemon
+	// process using the same subscription
+	return item, ack && !opts.TestRun
+}
+
+func routePubSubMessage(data []byte, servers []*state.Server, maxAge time.Duration, opts state.CollectionOpts, logger *util.Logger) (item *LogStreamItem, ack bool) {
+	var msg googleLogMessage
+	err := json.Unmarshal(data, &msg)
+	if err != nil {
+		logger.PrintError("Error parsing JSON: %s", err)
+		return nil, true
+	}
+
+	if opts.VeryVerbose {
+		jsonData, err := json.MarshalIndent(msg, "", "  ")
+		if err != nil {
+			logger.PrintVerbose("Failed to convert googleLogMessage struct to JSON: %v", err)
+		}
+		logger.PrintVerbose("Received Google Pub/Sub log data in the following format:\n")
+		logger.PrintVerbose(string(jsonData))
+	}
+
+	if !strings.HasSuffix(msg.LogName, "postgres.log") {
+		return nil, true
+	}
+	t, _ := time.Parse(time.RFC3339Nano, msg.Timestamp)
+
+	var server *state.Server
+	var isAlloyDBCluster bool
+	switch msg.Resource.ResourceType {
+	case "cloudsql_database":
+		databaseID, ok := msg.Resource.Labels["database_id"]
+		if !ok || strings.Count(databaseID, ":") != 1 {
+			return nil, true
+		}
+		parts := strings.SplitN(databaseID, ":", 2) // project_id:instance_id
+		for _, s := range servers {
+			if parts[0] == s.Config.GcpProjectID && parts[1] != "" && parts[1] == s.Config.GcpCloudSQLInstanceID {
+				server = s
+			}
+		}
+	case "alloydb.googleapis.com/Instance":
+		clusterID, ok := msg.Resource.Labels["cluster_id"]
+		if !ok {
+			return nil, true
+		}
+		instanceID, ok := msg.Resource.Labels["instance_id"]
+		if !ok {
+			return nil, true
+		}
+		projectID, ok := msg.Labels["CONSUMER_PROJECT"]
+		if !ok {
+			return nil, true
+		}
+		for _, s := range servers {
+			if projectID == s.Config.GcpProjectID && clusterID != "" && clusterID == s.Config.GcpAlloyDBClusterID && instanceID != "" && instanceID == s.Config.GcpAlloyDBInstanceID {
+				server = s
+			}
+		}
+		isAlloyDBCluster = true
+	default:
+		return nil, true
+	}
+
+	if server == nil {
+		// Return recent messages to be processed by a different collector, and
+		// discard older ones so they get cleaned up
+		return nil, !t.Add(maxAge).After(time.Now())
+	}
+
+	return &LogStreamItem{
+		Content:          msg.TextPayload,
+		OccurredAt:       t,
+		Server:           server,
+		IsAlloyDBCluster: isAlloyDBCluster,
+	}, true
 }
 
 func SetupLogSubscriber(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, servers []*state.Server, parsedLogStream chan state.ParsedLogStreamItem) error {
