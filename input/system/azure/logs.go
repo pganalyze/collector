@@ -371,14 +371,14 @@ func setupEventHubReceiver(ctx context.Context, wg *sync.WaitGroup, logger *util
 	return nil
 }
 
-func SetupLogSubscriber(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, servers []*state.Server, parsedLogStream chan state.ParsedLogStreamItem) error {
+func SetupLogSubscriber(ctx context.Context, wg *sync.WaitGroup, opts state.CollectionOpts, logger *util.Logger, serverSet *state.ServerSet, parsedLogStream chan state.ParsedLogStreamItem) error {
 	azureLogStream := make(chan AzurePostgresLogRecord, state.LogStreamBufferLen)
-	setupLogTransformer(ctx, wg, servers, azureLogStream, parsedLogStream, opts, logger)
+	setupLogTransformer(ctx, wg, serverSet, azureLogStream, parsedLogStream, opts, logger)
 
 	// This map is used to avoid duplicate receivers to the same Azure Event Hub
 	eventHubReceivers := make(map[string]bool)
 
-	for _, server := range servers {
+	for _, server := range serverSet.Current() {
 		prefixedLogger := logger.WithPrefix(server.Config.SectionName)
 		if server.Config.AzureEventhubNamespace != "" && server.Config.AzureEventhubName != "" {
 			if _, ok := eventHubReceivers[server.Config.AzureEventhubNamespace+"/"+server.Config.AzureEventhubName]; ok {
@@ -460,7 +460,7 @@ func ParseRecordToLogLines(in AzurePostgresLogRecord, parser state.LogParser) ([
 	return logLines, nil
 }
 
-func setupLogTransformer(ctx context.Context, wg *sync.WaitGroup, servers []*state.Server, in <-chan AzurePostgresLogRecord, out chan state.ParsedLogStreamItem, opts state.CollectionOpts, logger *util.Logger) {
+func setupLogTransformer(ctx context.Context, wg *sync.WaitGroup, serverSet *state.ServerSet, in <-chan AzurePostgresLogRecord, out chan state.ParsedLogStreamItem, opts state.CollectionOpts, logger *util.Logger) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -480,7 +480,7 @@ func setupLogTransformer(ctx context.Context, wg *sync.WaitGroup, servers []*sta
 
 				azureDbServerName := GetServerNameFromRecord(in)
 				var server *state.Server
-				for _, s := range servers {
+				for _, s := range serverSet.Current() {
 					if azureDbServerName == s.Config.AzureDbServerName {
 						server = s
 					}
