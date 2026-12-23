@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/pganalyze/collector/state"
 	"github.com/pganalyze/collector/util"
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -58,14 +61,43 @@ func TestHasInstanceIdentifiers(t *testing.T) {
 	}
 }
 
-func TestGetCredentialsFile(t *testing.T) {
-	file := config.ServerConfig{GcpCredentialsFile: "/key.json"}
-	if actual := getCredentialsFile(file); actual != "/key.json" {
-		t.Errorf("expected credentials file, got %q", actual)
+func TestGetClientOptions(t *testing.T) {
+	credentialsFile := filepath.Join(t.TempDir(), "credentials.json")
+	if err := os.WriteFile(credentialsFile, []byte(`{"type": "service_account"}`), 0600); err != nil {
+		t.Fatal(err)
 	}
-	file.DbUseIamAuth = true
-	if actual := getCredentialsFile(file); actual != "" {
-		t.Errorf("expected application default credentials with IAM auth, got %q", actual)
+	badFile := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(badFile, []byte(`{"type": "something_else"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name        string
+		config      config.ServerConfig
+		expectOpts  int
+		expectError bool
+	}{
+		{"no credentials file", config.ServerConfig{}, 0, false},
+		{"credentials file", config.ServerConfig{GcpCredentialsFile: credentialsFile}, 1, false},
+		{"credentials file with IAM auth", config.ServerConfig{GcpCredentialsFile: credentialsFile, DbUseIamAuth: true}, 0, false},
+		{"unsupported credentials file", config.ServerConfig{GcpCredentialsFile: badFile}, 0, true},
+	}
+	for _, test := range tests {
+		opts, err := getClientOptions(test.config)
+		if (err != nil) != test.expectError || len(opts) != test.expectOpts {
+			t.Errorf("%s: expected %d options and error %v, got %d options and %v", test.name, test.expectOpts, test.expectError, len(opts), err)
+		}
+	}
+}
+
+func TestNewClientError(t *testing.T) {
+	err := newClientError(nil, "Cloud SQL Admin", errors.New("could not find default credentials"))
+	if !errors.Is(err, errNoCredentials) {
+		t.Errorf("expected missing credentials without a credentials file, got: %s", err)
+	}
+	err = newClientError([]option.ClientOption{option.WithAPIKey("key")}, "Cloud SQL Admin", errors.New("invalid file"))
+	if errors.Is(err, errNoCredentials) {
+		t.Errorf("expected a regular error with a credentials file, got: %s", err)
 	}
 }
 

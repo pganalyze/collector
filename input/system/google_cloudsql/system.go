@@ -60,6 +60,70 @@ func hasInstanceIdentifiers(config config.ServerConfig) bool {
 	return config.GcpProjectID != "" && config.GcpRegion != "" && config.GcpAlloyDBClusterID != "" && config.GcpAlloyDBInstanceID != ""
 }
 
+func getInstanceLabels(ctx context.Context, config config.ServerConfig) (map[string]string, error) {
+	clientOpts, err := getClientOptions(config)
+	if err != nil {
+		return nil, err
+	}
+	if config.GcpCloudSQLInstanceID != "" {
+		return getCloudSQLLabels(ctx, config, clientOpts)
+	}
+	return getAlloyDBLabels(ctx, config, clientOpts)
+}
+
+func getCloudSQLLabels(ctx context.Context, config config.ServerConfig, clientOpts []option.ClientOption) (map[string]string, error) {
+	service, err := sqladmin.NewService(ctx, clientOpts...)
+	if err != nil {
+		return nil, newClientError(clientOpts, "Cloud SQL Admin", err)
+	}
+	instance, err := service.Instances.Get(config.GcpProjectID, config.GcpCloudSQLInstanceID).Context(ctx).Do()
+	if err != nil {
+		return nil, fmt.Errorf("getting Cloud SQL instance (requires cloudsql.instances.get permission): %w", err)
+	}
+	if instance.Settings == nil {
+		return nil, nil
+	}
+	return instance.Settings.UserLabels, nil
+}
+
+func getAlloyDBLabels(ctx context.Context, config config.ServerConfig, clientOpts []option.ClientOption) (map[string]string, error) {
+	client, err := alloydb.NewAlloyDBAdminClient(ctx, clientOpts...)
+	if err != nil {
+		return nil, newClientError(clientOpts, "AlloyDB Admin", err)
+	}
+	defer client.Close()
+
+	instance, err := client.GetInstance(ctx, &alloydbpb.GetInstanceRequest{
+		Name: fmt.Sprintf("projects/%s/locations/%s/clusters/%s/instances/%s", config.GcpProjectID, config.GcpRegion, config.GcpAlloyDBClusterID, config.GcpAlloyDBInstanceID),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("getting AlloyDB instance (requires alloydb.instances.get permission): %w", err)
+	}
+	return instance.Labels, nil
+}
+
+// IAM authentication connects using the application default credentials, so
+// use the same identity here instead of gcp_credentials_file
+func getClientOptions(config config.ServerConfig) ([]option.ClientOption, error) {
+	if config.GcpCredentialsFile == "" || config.DbUseIamAuth {
+		return nil, nil
+	}
+	credentialsOpt, err := credentialsFileOption(config.GcpCredentialsFile)
+	if err != nil {
+		return nil, err
+	}
+	return []option.ClientOption{credentialsOpt}, nil
+}
+
+// Without a credentials file the client uses the application default
+// credentials, and failing to create it means none were found
+func newClientError(clientOpts []option.ClientOption, what string, err error) error {
+	if len(clientOpts) == 0 {
+		return fmt.Errorf("%w (creating %s client: %s)", errNoCredentials, what, err)
+	}
+	return fmt.Errorf("creating %s client: %s", what, err)
+}
+
 func handleLookupError(server *state.Server, logger *util.Logger, err error) {
 	server.SelfTest.HintCollectionAspect(state.CollectionAspectSystemStats, "Unable to get instance labels for resource tags: %s", err)
 
@@ -79,78 +143,4 @@ func isPermissionDenied(err error) bool {
 	}
 	code := status.Code(err)
 	return code == codes.PermissionDenied || code == codes.Unauthenticated
-}
-
-// IAM authentication connects using the application default credentials, so
-// use the same identity here instead of the credentials file for Pub/Sub
-func getCredentialsFile(config config.ServerConfig) string {
-	if config.DbUseIamAuth {
-		return ""
-	}
-	return config.GcpCredentialsFile
-}
-
-func getClientOptions(config config.ServerConfig) (clientOpts []option.ClientOption, err error) {
-	if credentialsFile := getCredentialsFile(config); credentialsFile != "" {
-		var credentialsOpt option.ClientOption
-		credentialsOpt, err = credentialsFileOption(credentialsFile)
-		if err != nil {
-			return
-		}
-		clientOpts = append(clientOpts, credentialsOpt)
-	}
-	return
-}
-
-func newClientError(config config.ServerConfig, what string, err error) error {
-	if getCredentialsFile(config) == "" {
-		return fmt.Errorf("%w (creating %s client: %s)", errNoCredentials, what, err)
-	}
-	return fmt.Errorf("creating %s client: %s", what, err)
-}
-
-func getInstanceLabels(ctx context.Context, config config.ServerConfig) (map[string]string, error) {
-	if config.GcpCloudSQLInstanceID != "" {
-		return getCloudSQLLabels(ctx, config)
-	}
-	return getAlloyDBLabels(ctx, config)
-}
-
-func getCloudSQLLabels(ctx context.Context, config config.ServerConfig) (map[string]string, error) {
-	clientOpts, err := getClientOptions(config)
-	if err != nil {
-		return nil, err
-	}
-	service, err := sqladmin.NewService(ctx, clientOpts...)
-	if err != nil {
-		return nil, newClientError(config, "Cloud SQL Admin", err)
-	}
-	instance, err := service.Instances.Get(config.GcpProjectID, config.GcpCloudSQLInstanceID).Context(ctx).Do()
-	if err != nil {
-		return nil, fmt.Errorf("getting Cloud SQL instance (requires cloudsql.instances.get permission): %w", err)
-	}
-	if instance.Settings == nil {
-		return nil, nil
-	}
-	return instance.Settings.UserLabels, nil
-}
-
-func getAlloyDBLabels(ctx context.Context, config config.ServerConfig) (map[string]string, error) {
-	clientOpts, err := getClientOptions(config)
-	if err != nil {
-		return nil, err
-	}
-	client, err := alloydb.NewAlloyDBAdminClient(ctx, clientOpts...)
-	if err != nil {
-		return nil, newClientError(config, "AlloyDB Admin", err)
-	}
-	defer client.Close()
-
-	instance, err := client.GetInstance(ctx, &alloydbpb.GetInstanceRequest{
-		Name: fmt.Sprintf("projects/%s/locations/%s/clusters/%s/instances/%s", config.GcpProjectID, config.GcpRegion, config.GcpAlloyDBClusterID, config.GcpAlloyDBInstanceID),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("getting AlloyDB instance (requires alloydb.instances.get permission): %w", err)
-	}
-	return instance.Labels, nil
 }
