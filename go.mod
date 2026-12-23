@@ -3,6 +3,7 @@
 module github.com/pganalyze/collector
 
 require (
+	cloud.google.com/go/alloydb v1.15.2
 	cloud.google.com/go/alloydbconn v1.15.2
 	cloud.google.com/go/cloudsqlconn v1.17.0
 	cloud.google.com/go/pubsub/v2 v2.0.0
@@ -53,13 +54,13 @@ require (
 	golang.org/x/net v0.58.0
 	google.golang.org/api v0.264.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260803160001-6ac0973c030d
+	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.11
 	gopkg.in/mcuadros/go-syslog.v2 v2.3.0
 )
 
 require (
 	cloud.google.com/go v0.123.0 // indirect
-	cloud.google.com/go/alloydb v1.15.2 // indirect
 	cloud.google.com/go/auth v0.18.2 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
@@ -126,7 +127,6 @@ require (
 	golang.org/x/time v0.14.0 // indirect
 	google.golang.org/genproto v0.0.0-20260128011058-8636f8732409 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260803160001-6ac0973c030d // indirect
-	google.golang.org/grpc v1.83.2 // indirect
 	gopkg.in/ini.v1 v1.62.0 // indirect
 )
 
