@@ -284,7 +284,7 @@ func processLogStream(ctx context.Context, server *state.Server, logLines []stat
 		logger.PrintError("Log sending error (discarding lines): %s", err)
 		return tooFreshLogLines
 	}
-	if !server.Grant.Load().ValidConfig {
+	if !opts.ForceEmptyGrant && !server.Grant.Load().ValidConfig {
 		return tooFreshLogLines // Don't retry (e.g. because this feature is not available)
 	}
 

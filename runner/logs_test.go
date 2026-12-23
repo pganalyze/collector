@@ -16,6 +16,7 @@ import (
 	"github.com/pganalyze/collector/config"
 	"github.com/pganalyze/collector/input/system/planetscale"
 	"github.com/pganalyze/collector/logs"
+	"github.com/pganalyze/collector/output/pganalyze_collector"
 	"github.com/pganalyze/collector/state"
 	"github.com/pganalyze/collector/util"
 )
@@ -104,5 +105,25 @@ func TestDownloadLogsForServerWithoutGrant(t *testing.T) {
 				t.Errorf("expected the collected log snapshot to be reported, got:\n%s", output.String())
 			}
 		})
+	}
+}
+
+func TestProcessLogStreamWithoutGrant(t *testing.T) {
+	server := state.MakeServer(config.ServerConfig{}, false)
+	var output bytes.Buffer
+	logger := &util.Logger{Destination: log.New(&output, "", 0)}
+	now := time.Now()
+	logLines := []state.LogLine{{
+		CollectedAt: now.Add(-5 * time.Second),
+		LogLevel:    pganalyze_collector.LogLineInformation_LOG,
+		Content:     "checkpoint starting: time\n",
+	}}
+	// --benchmark
+	opts := state.CollectionOpts{ForceEmptyGrant: true}
+
+	processLogStream(context.Background(), server, logLines, now, opts, logger, nil, nil)
+
+	if !strings.Contains(output.String(), "Collected compact logs snapshot successfully") {
+		t.Errorf("expected the collected log snapshot to be reported, got:\n%s", output.String())
 	}
 }
