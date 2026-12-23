@@ -459,7 +459,7 @@ func doLogTest(ctx context.Context, servers []*state.Server, opts state.Collecti
 		logger.PrintError("Could not run collector log test as \"pganalyze\" user due to missing executable: %s", err)
 		return false
 	}
-	cmd := exec.Command(collectorBinaryPath, "--test-logs")
+	cmd := exec.Command(collectorBinaryPath, append([]string{"--test-logs"}, opts.LogTestChildArgs...)...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{}

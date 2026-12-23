@@ -187,6 +187,7 @@ func main() {
 		ForceEmptyGrant:                  dryRun || dryRunLogs || testRunLogs || benchmark,
 		OutputAsJson:                     !benchmark,
 		VeryVerbose:                      veryVerbose,
+		LogTestChildArgs:                 logTestChildArgs(flag.CommandLine),
 	}
 
 	if dryRun || dryRunLogs {
