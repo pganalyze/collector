@@ -80,6 +80,21 @@ func EnsureGrant(ctx context.Context, server *state.Server, opts state.Collectio
 	return nil
 }
 
+// WebSocket config messages do not include S3 credentials, so an HTTP upload
+// needs a fresh grant when the current grant cannot be used for S3.
+func ensureS3Grant(ctx context.Context, server *state.Server, opts state.CollectionOpts) error {
+	if server.Grant.Load().ValidForS3Until.After(time.Now()) {
+		return nil
+	}
+
+	newGrant, err := getGrant(ctx, server.Config, opts)
+	if err != nil {
+		return err
+	}
+	server.Grant.Store(newGrant)
+	return nil
+}
+
 func waitWithTimeout(ctx context.Context, c chan struct{}, timeout time.Duration) bool {
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

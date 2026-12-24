@@ -159,6 +159,9 @@ func uploadViaWebsocketOrHttp(ctx context.Context, server *state.Server, logger 
 	} else {
 		uploadCtx, cancel := context.WithTimeout(ctx, httpUploadTimeout)
 		defer cancel()
+		if err := ensureS3Grant(uploadCtx, server, opts); err != nil {
+			return err
+		}
 		_, err := uploadSnapshot(uploadCtx, server.Config.HTTPClientWithRetry, server.Grant.Load(), logger, compressedData.Bytes(), snapshotUUID)
 		if err != nil {
 			return err
